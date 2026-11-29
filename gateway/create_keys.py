@@ -53,21 +53,9 @@ def key_exists() -> bool:
     return status == 200
 
 
-def check() -> None:
-    """Healthcheck do gateway: responde e a chave da aplicação já existe."""
-    try:
-        with urllib.request.urlopen(GATEWAY_URL + "/health/liveliness", timeout=5):
-            pass
-    except (urllib.error.URLError, OSError):
-        sys.exit(1)
-    sys.exit(0 if key_exists() else 1)
-
-
 def main() -> None:
     if not MASTER_KEY or not APP_KEY:
         fail("Defina LITELLM_MASTER_KEY e HELPDESK_GATEWAY_KEY no ambiente.")
-    if "--check" in sys.argv[1:]:
-        check()
     wait_for_gateway()
     status, text = request(
         "POST",
