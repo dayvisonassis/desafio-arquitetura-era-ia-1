@@ -1,8 +1,6 @@
 """Caracterização de F4 (POST /tickets/extraction): fixa o comportamento atual da v1."""
 import pytest
 
-EXAMPLE_TEXT = "Meu pedido #481516 não chegou e já passou do prazo, urgente"
-
 CASES = [
     ("example", "TK-00042", "#481516", None),
     ("TK-00001", "TK-00001", None, None),
@@ -16,8 +14,8 @@ CASES = [
 @pytest.mark.parametrize(
     "case, ticket_id, order_number, product", CASES, ids=[c[0] for c in CASES]
 )
-def test_extraction(client, ticket_text, case, ticket_id, order_number, product):
-    text = EXAMPLE_TEXT if case == "example" else ticket_text(ticket_id)
+def test_extraction(client, ticket_text, example_ticket, case, ticket_id, order_number, product):
+    text = example_ticket["text"] if case == "example" else ticket_text(ticket_id)
     r = client.post("/tickets/extraction", json={"ticket_id": ticket_id, "text": text})
     assert r.status_code == 200
     assert r.json() == {"ticket_id": ticket_id, "order_number": order_number, "product": product}

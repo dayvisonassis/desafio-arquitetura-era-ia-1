@@ -62,3 +62,12 @@ def expected():
             return json.load(f)
 
     return load
+
+
+@pytest.fixture(scope="session")
+def example_ticket():
+    """Ticket de exemplo do enunciado, usado nos casos `example` de F1, F2 e F4."""
+    return {
+        "ticket_id": "TK-00042",
+        "text": "Meu pedido #481516 não chegou e já passou do prazo, urgente",
+    }

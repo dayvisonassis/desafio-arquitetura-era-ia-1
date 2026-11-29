@@ -1,8 +1,6 @@
 """Caracterização de F1 (POST /tickets/classification): fixa o comportamento atual da v1."""
 import pytest
 
-EXAMPLE_TEXT = "Meu pedido #481516 não chegou e já passou do prazo, urgente"
-
 CASES = [
     ("example", "TK-00042", "delivery", "high"),
     ("TK-00009", "TK-00009", "delivery", "high"),
@@ -17,8 +15,8 @@ CASES = [
 @pytest.mark.parametrize(
     "case, ticket_id, category, priority", CASES, ids=[c[0] for c in CASES]
 )
-def test_classification(client, ticket_text, case, ticket_id, category, priority):
-    text = EXAMPLE_TEXT if case == "example" else ticket_text(ticket_id)
+def test_classification(client, ticket_text, example_ticket, case, ticket_id, category, priority):
+    text = example_ticket["text"] if case == "example" else ticket_text(ticket_id)
     r = client.post("/tickets/classification", json={"ticket_id": ticket_id, "text": text})
     assert r.status_code == 200
     assert r.json() == {"ticket_id": ticket_id, "category": category, "priority": priority}
