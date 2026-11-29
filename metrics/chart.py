@@ -9,13 +9,19 @@ from xml.sax.saxutils import escape
 from coupling import ComponentMetrics, in_pain_zone
 
 PLOT = 600  # lado da área do gráfico, em pixels
-LEFT, TOP, RIGHT, BOTTOM = 80, 60, 40, 80
+LEFT, TOP, RIGHT, BOTTOM = 80, 60, 40, 110
 WIDTH = LEFT + PLOT + RIGHT
 HEIGHT = TOP + PLOT + BOTTOM
 CHAR_WIDTH = 6.6  # largura estimada de um caractere de 12 px
-LABEL_GAP = 12  # distância do rótulo ao topo do ponto
-LABEL_ROW = 15  # altura de cada linha de rótulos empilhados
+LABEL_ASCENT = 11  # altura estimada do texto acima da linha de base
+LABEL_DESCENT = 3  # e abaixo dela
+LABEL_GAP = 12  # distância da linha de base do rótulo ao centro do ponto
+LABEL_ROW = 15  # passo vertical entre posições candidatas
+LABEL_PAD = 2  # folga entre caixas de rótulo
+LABEL_MARGIN = 2  # folga até a borda da área do gráfico
+LABEL_LEVELS = 12  # quantos níveis acima/abaixo do ponto são tentados
 RADIUS = 6
+CIRCLE_GAP = 2  # folga entre um círculo e uma caixa de rótulo
 
 STYLE = (
     "text{font-family:Arial,Helvetica,sans-serif;font-size:12px;fill:#222}"
@@ -23,11 +29,17 @@ STYLE = (
     ".axis-title{font-size:14px}"
     ".ms-label{fill:#1b6e1b}"
     ".zone-name{font-weight:bold}"
+    ".legend{fill:#333}"
     ".axis{stroke:#444;stroke-width:1}"
     ".grid{stroke:#ddd;stroke-width:1}"
     ".pain{fill:#d62728;stroke:#7f1d1d;stroke-width:1.5}"
     ".ok{fill:#1f77b4;stroke:#0b3d66;stroke-width:1.5}"
 )
+
+PAIN_LEGEND = "zona de dor: A < 0,5, I < 0,5 e D ≥ 0,5"
+OK_LEGEND = "fora da zona de dor"
+
+Box = tuple[float, float, float, float]
 
 
 def plot_xy(i: float, a: float) -> tuple[float, float]:
@@ -64,23 +76,48 @@ def _group(rows: list[ComponentMetrics]):
     return result
 
 
-def _label_levels(groups) -> list[int]:
-    """Escolhe a linha (0 = mais baixa) de cada rótulo para não se sobreporem."""
-    placed: list[tuple[int, float, float]] = []
-    levels = []
-    for i, _a, names, _pain in groups:
-        x = plot_xy(i, 0)[0]
-        half = len(names) * CHAR_WIDTH / 2
-        lo, hi = _label_span(i, x, half)
-        level = 0
-        while any(
-            lv == level and lo < p_hi + 4 and p_lo - 4 < hi
-            for lv, p_lo, p_hi in placed
-        ):
-            level += 1
-        placed.append((level, lo, hi))
-        levels.append(level)
-    return levels
+def label_box(x: float, y: float, text: str, anchor: str) -> Box:
+    """Caixa estimada (x0, y0, x1, y1) de um texto de 12 px com linha de base y.
+
+    É a única medida de rótulo do gráfico: o posicionamento e os testes a usam.
+    """
+    width = len(text) * CHAR_WIDTH
+    if anchor == "start":
+        x0 = x
+    elif anchor == "end":
+        x0 = x - width
+    else:
+        x0 = x - width / 2
+    return x0, y - LABEL_ASCENT, x0 + width, y + LABEL_DESCENT
+
+
+def _overlap(a: Box, b: Box, pad: float = 0) -> bool:
+    return (
+        a[0] < b[2] + pad
+        and b[0] < a[2] + pad
+        and a[1] < b[3] + pad
+        and b[1] < a[3] + pad
+    )
+
+
+def _hits_circle(box: Box, circles, radius: float) -> bool:
+    for cx, cy in circles:
+        nearest_x = min(max(cx, box[0]), box[2])
+        nearest_y = min(max(cy, box[1]), box[3])
+        if (cx - nearest_x) ** 2 + (cy - nearest_y) ** 2 < radius**2:
+            return True
+    return False
+
+
+def _inside_plot(box: Box) -> bool:
+    left, top = plot_xy(0, 1)
+    right, bottom = plot_xy(1, 0)
+    return (
+        box[0] >= left + LABEL_MARGIN
+        and box[2] <= right - LABEL_MARGIN
+        and box[1] >= top + LABEL_MARGIN
+        and box[3] <= bottom - LABEL_MARGIN
+    )
 
 
 def _anchor(i: Fraction) -> str:
@@ -91,22 +128,58 @@ def _anchor(i: Fraction) -> str:
     return "middle"
 
 
-def _label_span(i: Fraction, x: float, half: float) -> tuple[float, float]:
+def _label_x(i: Fraction, x: float, names: str) -> float:
+    """x do texto: junto ao ponto, deslocado se a caixa passaria da borda."""
     anchor = _anchor(i)
     if anchor == "start":
-        return x - RADIUS, x - RADIUS + 2 * half
-    if anchor == "end":
-        return x + RADIUS - 2 * half, x + RADIUS
-    return x - half, x + half
-
-
-def _label_x(i: Fraction, x: float) -> float:
-    anchor = _anchor(i)
-    if anchor == "start":
-        return x - RADIUS
-    if anchor == "end":
-        return x + RADIUS
+        x -= RADIUS
+    elif anchor == "end":
+        x += RADIUS
+    box = label_box(x, 0, names, anchor)
+    left, _ = plot_xy(0, 1)
+    right, _ = plot_xy(1, 0)
+    if box[0] < left + LABEL_MARGIN:
+        x += left + LABEL_MARGIN - box[0]
+    elif box[2] > right - LABEL_MARGIN:
+        x -= box[2] - (right - LABEL_MARGIN)
     return x
+
+
+def _candidate_baselines(cy: float):
+    """Linhas de base candidatas, em ordem: acima, abaixo, mais acima, mais abaixo..."""
+    for level in range(LABEL_LEVELS):
+        yield cy - LABEL_GAP - level * LABEL_ROW
+        yield cy + RADIUS + LABEL_ASCENT + 2 + level * LABEL_ROW
+
+
+def _place_labels(groups, obstacles: list[Box]) -> list[tuple[float, float, str]]:
+    """Escolhe (x, y, âncora) de cada rótulo, na ordem dos grupos.
+
+    A primeira posição candidata cuja caixa fica dentro do gráfico, sem cruzar
+    caixas já postas, `obstacles` nem círculos, vence. Se nenhuma serve, usa a
+    primeira candidata (o teste de sobreposição acusa o caso).
+    """
+    circles = [plot_xy(i, a) for i, a, _names, _pain in groups]
+    boxes = list(obstacles)
+    placed = []
+    for (i, a, names, _pain), (cx, cy) in zip(groups, circles):
+        anchor = _anchor(i)
+        x = _label_x(i, cx, names)
+        chosen = None
+        for y in _candidate_baselines(cy):
+            box = label_box(x, y, names, anchor)
+            if (
+                _inside_plot(box)
+                and not any(_overlap(box, other, LABEL_PAD) for other in boxes)
+                and not _hits_circle(box, circles, RADIUS + CIRCLE_GAP)
+            ):
+                chosen = y
+                break
+        if chosen is None:
+            chosen = cy - LABEL_GAP
+        boxes.append(label_box(x, chosen, names, anchor))
+        placed.append((x, chosen, anchor))
+    return placed
 
 
 def render_svg(rows: list[ComponentMetrics], title: str) -> str:
@@ -176,27 +249,45 @@ def render_svg(rows: list[ComponentMetrics], title: str) -> str:
             ' text-anchor="middle"',
         )
     )
-    zx, zy = plot_xy(0.02, 0.45)
-    out.append(_text(zx, zy, "Zona de dor", ' class="zone-name"'))
-    ux, uy = plot_xy(0.98, 0.55)
+    # nomes das zonas dentro dos triângulos
+    pain_name, useless_name = "Zona de dor", "Zona de inutilidade"
+    zx, zy = plot_xy(0.04, 0.2)
+    out.append(_text(zx, zy, pain_name, ' class="zone-name"'))
+    ux, uy = plot_xy(0.96, 0.8)
     out.append(
-        _text(ux, uy, "Zona de inutilidade", ' class="zone-name" text-anchor="end"')
+        _text(ux, uy, useless_name, ' class="zone-name" text-anchor="end"')
     )
 
     groups = _group(rows)
-    for i, a, names, pain in groups:
+    for i, a, _names, pain in groups:
         x, y = plot_xy(i, a)
         out.append(
             f'<circle class="{"pain" if pain else "ok"}" '
             f'cx="{_n(x)}" cy="{_n(y)}" r="{RADIUS}"/>'
         )
-    for (i, a, names, _pain), level in zip(groups, _label_levels(groups)):
-        x, y = plot_xy(i, a)
+    # o texto em negrito das zonas é mais largo que a estimativa: folga extra
+    obstacles = []
+    for box in (
+        label_box(zx, zy, pain_name, "start"),
+        label_box(ux, uy, useless_name, "end"),
+    ):
+        obstacles.append((box[0] - 8, box[1], box[2] + 8, box[3]))
+    for (_i, _a, names, _pain), (x, y, anchor) in zip(
+        groups, _place_labels(groups, obstacles)
+    ):
+        out.append(_text(x, y, names, f' text-anchor="{anchor}"'))
+
+    # legenda abaixo do título do eixo x, fora da área do gráfico
+    legend_y = bottom + 92
+    second_x = left + 18 + len(PAIN_LEGEND) * CHAR_WIDTH + 30
+    for marker_x, css, label in (
+        (left, "pain", PAIN_LEGEND),
+        (second_x - 18, "ok", OK_LEGEND),
+    ):
         out.append(
-            _text(
-                _label_x(i, x), y - LABEL_GAP - level * LABEL_ROW, names,
-                f' text-anchor="{_anchor(i)}"',
-            )
+            f'<rect class="{css}" x="{_n(marker_x)}" y="{_n(legend_y - 10)}" '
+            'width="12" height="12" rx="6"/>'
         )
+        out.append(_text(marker_x + 18, legend_y, label, ' class="legend"'))
     out.append("</svg>")
     return "\n".join(out) + "\n"
