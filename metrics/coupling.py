@@ -119,12 +119,13 @@ def _abstractness(tree: ast.AST) -> Fraction:
 
 def measure(src: Path) -> list[ComponentMetrics]:
     """Mede todos os componentes da pasta `src`, ordenados por nome."""
+    src = src.resolve()
     files = _module_files(src)
     components = set(files)
     efferent: dict[str, set[str]] = {}
     abstractness: dict[str, Fraction] = {}
     for name, path in files.items():
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        tree = ast.parse(path.read_bytes(), filename=str(path))
         efferent[name] = _dependencies(tree, name, src.name, components)
         abstractness[name] = _abstractness(tree)
 
@@ -163,7 +164,7 @@ def write_csv(rows: list[ComponentMetrics], path: Path) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Mede o acoplamento de um pacote.")
     parser.add_argument("src", help="pasta do pacote (ex.: app/helpdesk)")
-    parser.add_argument("name", help="nome do resultado (metrics/results/<name>.csv)")
+    parser.add_argument("name", help="nome do resultado (grava metrics/results/<name>.csv e <name>.svg)")
     args = parser.parse_args(argv)
 
     src = Path(args.src)
@@ -173,9 +174,19 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    # Import tardio: `chart` importa `coupling` (ciclo chart -> coupling).
     from chart import render_svg
 
-    rows = measure(src)
+    try:
+        rows = measure(src)
+    except SyntaxError as error:
+        version = ".".join(map(str, sys.version_info[:3]))
+        print(
+            f"Erro de sintaxe em {error.filename} (linha {error.lineno}): "
+            f"{error.msg}. Python em uso: {version}; use Python 3.12+.",
+            file=sys.stderr,
+        )
+        return 2
     out = RESULTS_DIR / f"{args.name}.csv"
     write_csv(rows, out)
     svg = RESULTS_DIR / f"{args.name}.svg"

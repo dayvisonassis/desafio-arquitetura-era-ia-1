@@ -146,6 +146,8 @@ def test_abstractness_counts_protocol_and_abc_bases(make_pkg):
                 "class P(Protocol): ...\n"
                 "class Q(typing.Protocol): ...\n"
                 "class R(Protocol[T]): ...\n"
+                "class V(typing_extensions.Protocol): ...\n"
+                "class W(typing.Protocol[T]): ...\n"
                 "class S(ABC): ...\n"
                 "class U(abc.ABC): ...\n"
                 "class C(P): ...\n"
@@ -156,7 +158,7 @@ def test_abstractness_counts_protocol_and_abc_bases(make_pkg):
         }
     )
     rows = by(measure(pkg))
-    assert rows["ports"].a == Fraction(5, 8)
+    assert rows["ports"].a == Fraction(7, 10)
     assert rows["plain"].a == 0
 
 
@@ -179,6 +181,11 @@ def test_pain_zone():
     edge = ComponentMetrics("y", 1, 1, Fraction(1, 2), Fraction(0), Fraction(1, 2))
     assert in_pain_zone(zero) is True
     assert in_pain_zone(edge) is False
+    quarter = Fraction(1, 4)
+    border = ComponentMetrics("z", 3, 1, quarter, quarter, Fraction(1, 2))
+    assert in_pain_zone(border) is True
+    half_a = ComponentMetrics("w", 3, 1, quarter, Fraction(1, 2), Fraction(1, 4))
+    assert in_pain_zone(half_a) is False
 
 
 def test_csv_header_order_format_and_rounding(make_pkg, tmp_path):
@@ -200,6 +207,8 @@ def test_csv_header_order_format_and_rounding(make_pkg, tmp_path):
     assert names == sorted(names)
     fields = {ln.split(",")[0]: ln.split(",") for ln in lines}
     assert fields["hub"][3] == "0.13"
+    # D sai do valor exato (7/8), não do I arredondado (daria 0.87).
+    assert fields["hub"][5] == "0.88"
     for ln in lines:
         for value in ln.split(",")[3:]:
             assert len(value.split(".")[1]) == 2
@@ -220,6 +229,25 @@ def test_cli_writes_results_next_to_script(make_pkg, tmp_path, monkeypatch):
         (results / "teste-cli.svg").unlink(missing_ok=True)
         if not existed and results.is_dir() and not any(results.iterdir()):
             results.rmdir()
+
+
+def test_module_with_bom_is_measured(make_pkg):
+    pkg = make_pkg({"a.py": "from . import b\n", "b.py": ""})
+    (pkg / "a.py").write_bytes("﻿".encode("utf-8") + b"from . import b\n")
+    assert by(measure(pkg))["a"].ce == 1
+
+
+def test_measure_with_dot_keeps_root_package_name(make_pkg, monkeypatch):
+    pkg = make_pkg({"a.py": "from helpdesk import b\n", "b.py": ""})
+    monkeypatch.chdir(pkg)
+    assert by(measure(Path(".")))["a"].ce == 1
+
+
+def test_cli_reports_syntax_error(make_pkg, capsys):
+    pkg = make_pkg({"a.py": "def (:\n"})
+    assert main([str(pkg), "teste-sintaxe"]) == 2
+    err = capsys.readouterr().err
+    assert "a.py" in err and "Python" in err
 
 
 def test_cli_rejects_missing_source(tmp_path):
