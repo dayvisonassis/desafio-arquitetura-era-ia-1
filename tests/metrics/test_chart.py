@@ -10,6 +10,9 @@ from chart import (
     LABEL_DESCENT,
     LABEL_PAD,
     LABEL_ROW,
+    LEFT,
+    PLOT,
+    TOP,
     label_box,
     plot_xy,
     render_svg,
@@ -159,7 +162,14 @@ def test_adjacent_label_levels_do_not_collide():
 
 
 def test_main_sequence_text_avoids_circles_and_labels():
-    root = parse([row("center", "1/2", "1/2"), row("near", "11/20", "1/2"), row("config", 0, 0)])
+    root = parse([
+        row("center", "1/2", "1/2"), row("near", "11/20", "1/2"),
+        # o rótulo natural deste (acima do ponto) cruza o texto da Main Sequence
+        row("crossing", "3/10", "16/25"), row("config", 0, 0),
+    ])
+    t = next(t for t in root.iter(SVG + "text") if t.get("class") == "ms-label")
+    on_line = (float(t.get("x")) - 6 - LEFT) / PLOT + (1 - (float(t.get("y")) + 8 - TOP) / PLOT)
+    assert abs(on_line - 1) < 0.01  # I + A = 1: o texto fica sobre a linha
     ms = ms_label_box(root)
     for c in root.iter(SVG + "circle"):
         assert not circle_hits_box(c, ms)

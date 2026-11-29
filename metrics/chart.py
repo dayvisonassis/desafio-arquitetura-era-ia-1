@@ -164,7 +164,7 @@ def _ms_box(x: float, y: float) -> Box:
 def _ms_anchor(circles) -> tuple[float, float]:
     """Primeira posição sobre a linha cujo texto não toca nenhum círculo."""
     for i in MS_POSITIONS:
-        px, py = plot_xy(i, i)
+        px, py = plot_xy(i, 1 - i)
         x, y = px + 6, py - 8
         if not _hits_circle(_ms_box(x, y), circles, RADIUS + CIRCLE_GAP):
             return x, y
