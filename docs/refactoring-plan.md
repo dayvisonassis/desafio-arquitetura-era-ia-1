@@ -45,7 +45,7 @@ Estrutura-alvo de `app/helpdesk/`, com os valores esperados pela mesma régua:
 | `gateway` | O único componente que fala com o gateway (SDK `openai` apontado para ele): `class GatewayLanguageModel(LanguageModel)` | Inverter a dependência; reduzir Ca | Isola o detalhe volátil de IA num lugar só; só o ponto de composição o importa | 1 | 1 | 0,50 | 0,00 | 0,50 |
 | `tickets` | `class JsonlTicketSource(TicketSource)`, lê `data/tickets.jsonl` | Inverter a dependência | A fonte de tickets passa a ser um adaptador da porta `TicketSource`, trocável sem tocar no `report` | 1 | 1 | 0,50 | 0,00 | 0,50 |
 | `classification`, `suggestion`, `extraction`, `report` | Features; recebem as portas por parâmetro, cada uma com a constante da sua capacidade | Compor em vez de herdar; inverter a dependência | Recebem o que precisam em vez de importar `config` e `llm`; o nome lógico fica na feature | 2 | 1 | 0,67 | 0,00 | 0,33 |
-| `main` | Ponto de composição: lê o ambiente, monta o adaptador do gateway e a fonte de tickets, liga as rotas | Reduzir Ca (nada importa `main`) | Concentra a montagem num lugar só, o único que conhece as implementações concretas | 7 | 0 | 1,00 | 0,00 | 0,00 |
+| `main` | Ponto de composição: lê o ambiente, monta o adaptador do gateway e a fonte de tickets, liga as rotas | Nenhuma própria: já está na Main Sequence (I = 1,00, D = 0,00 antes e depois) | Recebe as dependências concretas que saem das features, o outro lado de "inverter a dependência"; concentra a montagem num lugar só | 7 | 0 | 1,00 | 0,00 | 0,00 |
 | `schemas` | Tipos de valor (pydantic) | Nenhuma (estável por natureza) | Tipos de valor do domínio: concretos e sem dependências por definição | 0 | 5 | 0,00 | 0,00 | 1,00 |
 
 Em `ports`, Ca = 6: `gateway`, `tickets` e as quatro features. Em `main`, Ce = 7: as quatro features, `gateway`,
@@ -79,7 +79,7 @@ A refatoração está pronta quando todos os itens abaixo valem, e cada um se ve
 | Critério | Verificação |
 |---|---|
 | A suíte de caracterização passa sem alteração | `python -m pytest tests/characterization -q` (23 passed) e `git diff v1-coupled -- tests/characterization/` vazio |
-| Nenhum componente na zona de dor (A < 0,5, I < 0,5 e D ≥ 0,5), exceto `schemas` | Rodar o script de métrica sobre `app/helpdesk/` e ler `metrics/results/v2-decoupled.csv` |
+| Nenhum componente na zona de dor (A < 0,5, I < 0,5 e D ≥ 0,5), exceto `schemas` | `python metrics/coupling.py app/helpdesk v2-decoupled`; ler `metrics/results/v2-decoupled.csv`: nenhuma linha com a < 0,5, i < 0,5 e d ≥ 0,5, a não ser `schemas` |
 | Só `gateway` importa o SDK `openai`; nenhuma feature importa `gateway`; só `main` depende dele | `grep -rnE "^(from\|import) (openai\|anthropic)" app/helpdesk/` e `grep -rnE "import gateway\|from \.gateway\|from \. import .*gateway" app/helpdesk/` |
 | A aplicação não conhece nome de modelo físico nem chave de provider | `grep -rE "gpt-fake\|claude-fake" app/` e `grep -rE "FAKE_OPENAI_KEY\|FAKE_ANTHROPIC_KEY\|sk-fake-openai\|sk-ant-fake" app/`, ambos vazios |
 | O ambiente do serviço `app` não tem as chaves dos providers | `docker compose exec app env` sem elas; `docker compose config` sem `env_file` nem variável com essas chaves no serviço `app` |
@@ -134,7 +134,7 @@ _Registradas a partir do que o piloto e a medição mostrarem._
 
 - **Suíte de caracterização:** `python -m pytest tests/characterization -q` tem de passar sem alteração. Falha, ou
   arquivo da suíte modificado, rejeita.
-- **Métrica:** o script roda sobre `app/helpdesk/` e o CSV é comparado com a estrutura-alvo. Componente novo na zona
+- **Métrica:** `python metrics/coupling.py app/helpdesk v2-decoupled` roda sobre `app/helpdesk/` e o CSV gerado é comparado com a estrutura-alvo. Componente novo na zona
   de dor (fora a exceção declarada de `schemas`), ou dependência sem motivo de projeto, rejeita. Um import que só
   existe para mudar o número também rejeita.
 - **Critério de pronto:** cada item da tabela acima, pelo comando que o verifica. Nome de modelo físico ou chave de
