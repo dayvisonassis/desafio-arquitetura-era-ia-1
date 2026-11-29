@@ -201,4 +201,26 @@ Variáveis de ambiente opcionais:
 - `HELPDESK_URL`: endereço da borda (padrão `http://localhost:8000`).
 - `PROVIDER_URL`: endereço do provedor simulado, usado só para `POST /admin/reset` (padrão `http://localhost:8090`).
 
-_Script de métrica: a preencher na próxima etapa._
+### Métrica de acoplamento
+
+O script mede o acoplamento entre os componentes de `app/helpdesk` e gera um CSV e um gráfico SVG (Main Sequence, abstração × instabilidade). Usa só a biblioteca padrão do Python 3.11+, sem instalar nada. Na raiz do repositório, para medir a versão atual:
+
+```bash
+python metrics/coupling.py app/helpdesk main
+```
+
+Para medir uma tag, use um checkout separado. Assim o diretório de trabalho não muda de versão. Exemplo com `v1-coupled`:
+
+```bash
+git worktree add ../v1-coupled-checkout v1-coupled
+python metrics/coupling.py ../v1-coupled-checkout/app/helpdesk v1-coupled
+git worktree remove ../v1-coupled-checkout
+```
+
+Os resultados ficam em `metrics/results/<nome>.csv` e `metrics/results/<nome>.svg`.
+
+Testes do script:
+
+```bash
+python -m pytest tests/metrics -q
+```

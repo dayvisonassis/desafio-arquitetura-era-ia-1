@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="740" viewBox="0 0 720 740">
+<title>Main Sequence: v1-coupled</title>
+<style>text{font-family:Arial,Helvetica,sans-serif;font-size:12px;fill:#222}.title{font-size:18px;font-weight:bold}.axis-title{font-size:14px}.ms-label{fill:#1b6e1b}.zone-name{font-weight:bold}.axis{stroke:#444;stroke-width:1}.grid{stroke:#ddd;stroke-width:1}.pain{fill:#d62728;stroke:#7f1d1d;stroke-width:1.5}.ok{fill:#1f77b4;stroke:#0b3d66;stroke-width:1.5}</style>
+<rect width="720" height="740" fill="#ffffff"/>
+<text x="360.0" y="30.0" class="title" text-anchor="middle">Main Sequence: v1-coupled</text>
+<polygon points="80.0,660.0 380.0,660.0 80.0,360.0" fill="#d62728" fill-opacity="0.12"/>
+<polygon points="680.0,60.0 380.0,60.0 680.0,360.0" fill="#7f7f7f" fill-opacity="0.12"/>
+<line class="grid" x1="80.0" y1="60.0" x2="80.0" y2="660.0"/>
+<line class="grid" x1="80.0" y1="660.0" x2="680.0" y2="660.0"/>
+<text x="80.0" y="680.0" text-anchor="middle">0,00</text>
+<text x="70.0" y="664.0" text-anchor="end">0,00</text>
+<line class="grid" x1="230.0" y1="60.0" x2="230.0" y2="660.0"/>
+<line class="grid" x1="80.0" y1="510.0" x2="680.0" y2="510.0"/>
+<text x="230.0" y="680.0" text-anchor="middle">0,25</text>
+<text x="70.0" y="514.0" text-anchor="end">0,25</text>
+<line class="grid" x1="380.0" y1="60.0" x2="380.0" y2="660.0"/>
+<line class="grid" x1="80.0" y1="360.0" x2="680.0" y2="360.0"/>
+<text x="380.0" y="680.0" text-anchor="middle">0,50</text>
+<text x="70.0" y="364.0" text-anchor="end">0,50</text>
+<line class="grid" x1="530.0" y1="60.0" x2="530.0" y2="660.0"/>
+<line class="grid" x1="80.0" y1="210.0" x2="680.0" y2="210.0"/>
+<text x="530.0" y="680.0" text-anchor="middle">0,75</text>
+<text x="70.0" y="214.0" text-anchor="end">0,75</text>
+<line class="grid" x1="680.0" y1="60.0" x2="680.0" y2="660.0"/>
+<line class="grid" x1="80.0" y1="60.0" x2="680.0" y2="60.0"/>
+<text x="680.0" y="680.0" text-anchor="middle">1,00</text>
+<text x="70.0" y="64.0" text-anchor="end">1,00</text>
+<rect class="axis" x="80.0" y="60.0" width="600" height="600" fill="none"/>
+<text x="380.0" y="710.0" class="axis-title" text-anchor="middle">Instabilidade (I)</text>
+<text x="0.0" y="0.0" class="axis-title" text-anchor="middle" transform="translate(24 360.0) rotate(-90)">Abstração (A)</text>
+<line id="main-sequence" x1="80.0" y1="60.0" x2="680.0" y2="660.0" stroke="#2ca02c" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="386.0" y="352.0" class="ms-label" transform="rotate(45 386.0 352.0)" text-anchor="middle">Main Sequence</text>
+<text x="92.0" y="390.0" class="zone-name">Zona de dor</text>
+<text x="668.0" y="330.0" class="zone-name" text-anchor="end">Zona de inutilidade</text>
+<circle class="pain" cx="80.0" cy="660.0" r="6"/>
+<circle class="pain" cx="200.0" cy="660.0" r="6"/>
+<circle class="ok" cx="380.0" cy="660.0" r="6"/>
+<circle class="ok" cx="530.0" cy="660.0" r="6"/>
+<circle class="ok" cx="560.0" cy="660.0" r="6"/>
+<circle class="ok" cx="680.0" cy="660.0" r="6"/>
+<text x="74.0" y="648.0" text-anchor="start">config, schemas</text>
+<text x="200.0" y="648.0" text-anchor="middle">llm</text>
+<text x="380.0" y="648.0" text-anchor="middle">tickets</text>
+<text x="530.0" y="633.0" text-anchor="middle">classification, extraction, suggestion</text>
+<text x="560.0" y="648.0" text-anchor="middle">report</text>
+<text x="686.0" y="648.0" text-anchor="end">main</text>
+</svg>
