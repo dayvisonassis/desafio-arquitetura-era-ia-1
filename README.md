@@ -209,7 +209,7 @@ Exigem o compose no ar e as dependências de `tests/requirements.txt`. Na raiz d
 python -m pytest tests/resilience -q
 ```
 
-A suíte tem 25 testes. Cada um coloca um provider em modo de falha (`error_500`, `error_429`, `timeout`) por `POST /admin/failures`, faz chamadas pela borda e confere em `/admin/calls` quantas tentativas cada destino recebeu. Ao fim de cada teste, mesmo que ele falhe, o provider volta ao modo normal (`POST /admin/reset`). A execução leva cerca de 3 minutos e meio (medido: 3 min 16 s).
+A suíte tem 26 testes. Os testes da cadeia e da governança chamam o gateway direto, em `localhost:4000`; os testes de borda chamam a aplicação por `localhost:8000`. A maioria coloca um provider em modo de falha (`error_500`, `error_429`, `timeout`) por `POST /admin/failures`, e alguns não definem nenhum modo de falha. Onde o teste confere tentativas, o que cada destino recebeu vem de `/admin/calls`. Ao fim de cada teste, mesmo que ele falhe, o provider volta ao modo normal (`POST /admin/reset`). Precisa da CLI `docker` no PATH (um teste executa um comando no contêiner `app`) e da porta 4000 publicada. A execução leva cerca de 3 minutos e meio (medido: 3 min 34 s).
 
 ### Métrica de acoplamento
 
@@ -239,7 +239,7 @@ python -m pytest tests/metrics -q
 
 ## Tabela de capacidades
 
-A aplicação só conhece os quatro nomes lógicos da primeira coluna. Os modelos físicos, as chaves dos providers, os timeouts e os retries moram em `gateway/config.yaml`. Cada capacidade é uma cadeia de destinos: primário, fallback técnico (o `large` equivalente do outro provider) e, quando a feature aceita uma resposta pior, o modelo fraco (`mini`).
+A aplicação só conhece os quatro nomes lógicos da primeira coluna. Os modelos físicos, os timeouts e os retries moram em `gateway/config.yaml`. As chaves dos providers não estão nesse arquivo: ele só referencia `os.environ/FAKE_OPENAI_KEY` e `os.environ/FAKE_ANTHROPIC_KEY`. Os valores vêm do `.env` e chegam apenas ao serviço `gateway`, nunca ao serviço `app`. Cada capacidade é uma cadeia de destinos: primário, fallback técnico (o `large` equivalente do outro provider) e, quando a feature aceita uma resposta pior, o modelo fraco (`mini`).
 
 | Capacidade lógica | Feature | Modelo primário | Fallback técnico | Política com modelo fraco | Tentativas por destino |
 |---|---|---|---|---|---|
@@ -253,6 +253,7 @@ Tentativas por destino, como aparecem em `/admin/calls`:
 - Erro HTTP `500` ou `503` do provider: 2 tentativas (a original e 1 retry, com backoff exponencial do gateway). Um `502` não é repetido.
 - Erro `429` do provider: 2 tentativas.
 - Timeout: 1 tentativa, sem retry. Os demais `4xx`: 1 tentativa.
+- O `502` e o `503` não se observam com o provider simulado: o comportamento deles decorre da configuração (`gateway/config.yaml`). Os retries observáveis em `/admin/calls` são os de `500` e `429` (e de `503`, se o provider devolvesse um).
 - Os retries existem só no gateway. O cliente da aplicação (`app/helpdesk/gateway.py`) usa `max_retries=0`, então os retries não se multiplicam.
 
 Exemplos medidos: com o primário em `error_500`, `/admin/calls` mostra 2 chamadas falhas no primário e 1 de sucesso no `large` do outro provider. Com os dois `large` em `error_500`, mostra 2 + 2 falhas e 1 sucesso no `mini` (na F4, 2 + 2 falhas e o erro).
@@ -261,11 +262,12 @@ Timeout por tentativa (vale para cada destino da cadeia da capacidade):
 
 | Capacidade | Timeout por tentativa |
 |---|---|
-| `helpdesk-classify` e `helpdesk-extract` | 5 s |
+| `helpdesk-classify` | 4,5 s (três destinos em timeout somam 13,5 s: a F1 responde em menos de 15 s) |
+| `helpdesk-extract` | 5 s |
 | `helpdesk-topics` | 15 s |
 | `helpdesk-suggest` | 25 s |
 
-O cliente da aplicação espera no máximo 28 s por chamada, abaixo dos 30 s da borda, para que o `504` da borda não apareça.
+O cliente da aplicação espera no máximo 28 s por chamada, abaixo dos 30 s da borda. Nas features com uma única chamada ao modelo, isso evita o `504` da borda. A F3 faz uma chamada por lote, em sequência, e a soma passa de 30 s se o primário estiver em `timeout` e houver dois lotes (ver "Tabela de fallback").
 
 ## Tabela de fallback
 
@@ -282,8 +284,8 @@ Outros casos:
 
 - Quando o gateway recusa a chave da própria aplicação (orçamento ou limite de requisições), a aplicação responde `429` `{"detail": "Limite de uso de IA da aplicação atingido"}`. Um `429` do provider não é isso: com a cadeia inteira em `error_429`, a resposta é `503` (sem modelo).
 - Outros erros `4xx` do gateway (por exemplo, uma chave inválida) continuam como na v1: `500`.
-- Limite conhecido, até a fase do streaming e do assíncrono: a F2 com o primário em `timeout` responde `503` em cerca de 28 s (medido: 28,03 s), porque os 25 s do primário mais cerca de 16 s no outro provider não cabem nos 28 s da aplicação. A F3 de um lote com o primário em `timeout` responde com sucesso em cerca de 25 s. A F1 com o primário em `timeout` responde em cerca de 6,5 s.
-- Períodos longos, como o mês inteiro (34 lotes em sequência): a rota continua síncrona, o tempo total passa dos 30 s da borda e ela devolve `504`, até a fase do assíncrono (Dor 1). Um dia de dois lotes cabe: 18,85 s com o provider normal e 13,89 s com os dois `large` em `error_500` (medidos). Com o primário em `timeout`, cada lote gasta cerca de 25 s (conta: o timeout por tentativa), então dois lotes já não cabem. Com os dois `large` em `timeout`, F2 e F3 devolvem `503` (F2 medida em 28,03 s; F3 de um lote em 28,09 s). F1 e F4 seguem a coluna "Sem nenhum `large`": F1 respondeu pelo `claude-fake-mini` em 10,45 s e F4 devolveu o `503` em 10,10 s.
+- Limite conhecido, até a fase do streaming e do assíncrono: a F2 com o primário em `timeout` responde `503` em cerca de 28 s (medido: 28,03 s), porque os 25 s do primário mais cerca de 16 s no outro provider não cabem nos 28 s da aplicação. A F3 de um lote com o primário em `timeout` responde com sucesso em cerca de 25 s (medido: 24,92 s). A F1 com o primário em `timeout` responde com sucesso em cerca de 5,6 s (medido: 5,64 s).
+- Períodos longos, como o mês inteiro (34 lotes em sequência): a rota continua síncrona, o tempo total passa dos 30 s da borda e ela devolve `504`, até a fase do assíncrono (Dor 1). Um dia de dois lotes (2026-08-03, 169 tickets) cabe: 17,42 s com o provider normal e 15,08 s com os dois `large` em `error_500` (medidos). Com o primário em `timeout`, cada lote gasta cerca de 25 s (os 15 s do timeout do primário `helpdesk-topics` mais cerca de 10 s no outro provider), então dois lotes já não cabem: a borda devolve `504` (medido: 30,02 s). Com os dois `large` em `timeout`, F2 e F3 devolvem `503` (F2 medida em 28,04 s; F3 de um lote em 28,10 s). F1 e F4 seguem a coluna "Sem nenhum `large`": F1 respondeu pelo `claude-fake-mini` em 9,45 s e F4 devolveu o `503` em 10,10 s. Com os três destinos da F1 em `timeout` (os dois providers inteiros), a F1 devolve o `503` em 13,61 s, abaixo de 15 s (medido).
 
 ## Troca de modelo
 
@@ -308,6 +310,17 @@ curl -s "localhost:8090/admin/calls?last=1"
 
 O campo `model` da chamada mostra o modelo novo. `docker compose ps app` mostra o mesmo tempo de vida de antes: a aplicação não foi tocada.
 
+Antes do passo 1, rode `docker compose ps app` e anote a coluna `STATUS` (por exemplo, `Up 5 minutes`), para comparar no fim.
+
+Para desfazer a troca e deixar o ambiente como estava:
+
+```bash
+git checkout -- gateway/config.yaml
+docker compose restart gateway
+```
+
+Espere o gateway ficar `(healthy)` e repita a chamada do passo 3: o campo `model` volta a ser `gpt-fake-large`.
+
 ## Roteiro de governança
 
 A chave da aplicação (`HELPDESK_GATEWAY_KEY`) tem orçamento de US$ 20 por 30 dias (o gateway alinha a janela ao dia 1 do mês, então a primeira janela pode ser parcial) e limite de 120 requisições por minuto. Quando um dos dois é atingido, a aplicação responde `429` `{"detail": "Limite de uso de IA da aplicação atingido"}` pela borda.
@@ -322,10 +335,10 @@ Para demonstrar as recusas sem gastar o orçamento real, o serviço `gateway-key
 As recusas vêm do gateway, antes do provider. Por isso o total de `/admin/calls` não aumenta com elas. Os comandos chamam o gateway direto (`localhost:4000`), com as chaves de demonstração. Para contar as chamadas, o roteiro usa uma função:
 
 ```bash
-contar() { curl -s "localhost:8090/admin/calls?last=5000" | python -c "import json,sys; print(len(json.load(sys.stdin)))"; }
+contar() { curl -s "localhost:8090/admin/calls?last=5000" | grep -o '"ts"' | wc -l; }
 # repete o roteiro do zero: recria as chaves de demonstração com gasto zero e zera o registro do provider
 docker compose run --rm gateway-keys
-curl -s -X POST localhost:8090/admin/reset
+curl -s -X POST localhost:8090/admin/reset -o /dev/null
 echo "chamadas no inicio: $(contar)"
 ```
 

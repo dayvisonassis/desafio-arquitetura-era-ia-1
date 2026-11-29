@@ -93,6 +93,17 @@ def test_f1_primary_timeout_answers_within_15s(provider, edge):
     assert elapsed < 15
 
 
+def test_f1_everything_hung_answers_within_15s(provider, edge):
+    provider.fail("openai", None, "timeout")
+    provider.fail("anthropic", None, "timeout")
+    started = time.monotonic()
+    response = classify(edge)
+    elapsed = time.monotonic() - started
+    assert response.status_code == 503
+    assert response.json() == {"detail": DETAIL_F1}
+    assert elapsed < 15
+
+
 def test_f3_primary_timeout_answers_within_28s(provider, edge):
     provider.fail("anthropic", "claude-fake-large", "timeout")
     started = time.monotonic()

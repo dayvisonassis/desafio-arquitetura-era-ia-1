@@ -5,19 +5,20 @@
 #   helpdesk-<cap>-alt    large equivalente, no outro provider (fallback técnico)
 #   helpdesk-<cap>-weak   mini (fallback com modelo fraco; não existe para helpdesk-extract)
 # Para trocar o modelo de uma capacidade, altere o campo `model` (e o `api_base`/`api_key` do provider)
-# do bloco do grupo e reinicie só o serviço `gateway`.
+# do bloco do grupo, junto com `input_cost_per_token` e `output_cost_per_token` (os preços do novo modelo),
+# e reinicie só o serviço `gateway`.
 #
-# Cada destino recebe até 2 tentativas em erro 5xx ou 429 (1 retry) e 1 tentativa em timeout ou nos demais
+# Cada destino recebe até 2 tentativas em erro 500/503 ou 429 (1 retry) e 1 tentativa em timeout ou nos demais
 # erros (ver router_settings). O `timeout` de cada bloco vale por tentativa. Preços por token: os do README
 # do provider simulado; sem eles o custo sai zero e o orçamento das chaves nunca estoura.
 model_list:
-  # ---------- helpdesk-classify (F1): timeout 5 s ----------
+  # ---------- helpdesk-classify (F1): timeout 4,5 s (3 destinos em timeout somam 13,5 s, abaixo de 15 s) ----------
   - model_name: helpdesk-classify
     litellm_params:
       model: openai/gpt-fake-large
       api_base: http://provider-fake:8090/openai/v1
       api_key: os.environ/FAKE_OPENAI_KEY
-      timeout: 5
+      timeout: 4.5
       input_cost_per_token: 0.0000025
       output_cost_per_token: 0.00001
   - model_name: helpdesk-classify-alt
@@ -25,7 +26,7 @@ model_list:
       model: anthropic/claude-fake-large
       api_base: http://provider-fake:8090/anthropic
       api_key: os.environ/FAKE_ANTHROPIC_KEY
-      timeout: 5
+      timeout: 4.5
       input_cost_per_token: 0.000003
       output_cost_per_token: 0.000015
   - model_name: helpdesk-classify-weak
@@ -33,7 +34,7 @@ model_list:
       model: anthropic/claude-fake-mini
       api_base: http://provider-fake:8090/anthropic
       api_key: os.environ/FAKE_ANTHROPIC_KEY
-      timeout: 5
+      timeout: 4.5
       input_cost_per_token: 0.0000008
       output_cost_per_token: 0.000004
 
