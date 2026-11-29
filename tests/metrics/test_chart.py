@@ -1,11 +1,22 @@
+import math
 import re
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 from pathlib import Path
 
-from chart import label_box, plot_xy, render_svg
+from chart import (
+    CHAR_WIDTH,
+    LABEL_ASCENT,
+    LABEL_DESCENT,
+    LABEL_PAD,
+    LABEL_ROW,
+    label_box,
+    plot_xy,
+    render_svg,
+)
 from coupling import ComponentMetrics, main
 
+SVG = "{http://www.w3.org/2000/svg}"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NS = {"s": "http://www.w3.org/2000/svg"}
 
@@ -85,15 +96,10 @@ SPREAD = [
 ]
 
 
-def test_labels_do_not_overlap_and_stay_inside():
-    root = parse([row(*r) for r in SPREAD])
-    ns = "{http://www.w3.org/2000/svg}"
-    circles = [
-        (float(c.get("cx")), float(c.get("cy")), float(c.get("r")))
-        for c in root.iter(ns + "circle")
-    ]
+def label_boxes(root):
+    """Rótulos dos pontos: (texto, caixa), sem títulos, zonas, legenda e ticks."""
     boxes = []
-    for t in root.iter(ns + "text"):
+    for t in root.iter(SVG + "text"):
         content = "".join(t.itertext())
         if t.get("class") or re.fullmatch(r"\d,\d\d", content):
             continue
@@ -101,20 +107,64 @@ def test_labels_do_not_overlap_and_stay_inside():
             (content, label_box(float(t.get("x")), float(t.get("y")), content,
                                 t.get("text-anchor")))
         )
+    return boxes
+
+
+def circle_hits_box(circle, box):
+    cx, cy, r = float(circle.get("cx")), float(circle.get("cy")), float(circle.get("r"))
+    nx, ny = min(max(cx, box[0]), box[2]), min(max(cy, box[1]), box[3])
+    return (cx - nx) ** 2 + (cy - ny) ** 2 < r**2
+
+
+def overlaps(a, b):
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def ms_label_box(root):
+    """Caixa alinhada aos eixos do texto "Main Sequence", girado 45° em (x, y)."""
+    t = next(t for t in root.iter(SVG + "text") if t.get("class") == "ms-label")
+    x, y = float(t.get("x")), float(t.get("y"))
+    half = len("".join(t.itertext())) * CHAR_WIDTH / 2
+    cos = sin = math.sqrt(0.5)
+    corners = [
+        (x + dx * cos - dy * sin, y + dx * sin + dy * cos)
+        for dx in (-half, half)
+        for dy in (-LABEL_ASCENT, LABEL_DESCENT)
+    ]
+    xs, ys = [c[0] for c in corners], [c[1] for c in corners]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def test_labels_do_not_overlap_and_stay_inside():
+    root = parse([row(*r) for r in SPREAD])
+    circles = list(root.iter(SVG + "circle"))
+    boxes = label_boxes(root)
     assert len(boxes) == len(circles) == 12
     left, top = plot_xy(0, 1)
     right, bottom = plot_xy(1, 0)
     for content, b in boxes:
         assert left <= b[0] and b[2] <= right, content
         assert top <= b[1] and b[3] <= bottom, content
-        for cx, cy, r in circles:
-            nx, ny = min(max(cx, b[0]), b[2]), min(max(cy, b[1]), b[3])
-            assert (cx - nx) ** 2 + (cy - ny) ** 2 >= r**2, content
+        for c in circles:
+            assert not circle_hits_box(c, b), content
     for k, (name_a, a) in enumerate(boxes):
         for name_b, b in boxes[k + 1:]:
-            assert not (
-                a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
-            ), (name_a, name_b)
+            assert not overlaps(a, b), (name_a, name_b)
+
+
+def test_adjacent_label_levels_do_not_collide():
+    lower = label_box(300, 300, "x", "middle")
+    upper = label_box(300, 300 - LABEL_ROW, "x", "middle")
+    assert upper[3] + LABEL_PAD <= lower[1]
+
+
+def test_main_sequence_text_avoids_circles_and_labels():
+    root = parse([row("center", "1/2", "1/2"), row("near", "11/20", "1/2"), row("config", 0, 0)])
+    ms = ms_label_box(root)
+    for c in root.iter(SVG + "circle"):
+        assert not circle_hits_box(c, ms)
+    for content, box in label_boxes(root):
+        assert not overlaps(box, ms), content
 
 
 def test_legend_and_zone_names():

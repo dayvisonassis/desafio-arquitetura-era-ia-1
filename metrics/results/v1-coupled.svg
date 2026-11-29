@@ -41,7 +41,7 @@
 <text x="82.0" y="648.0" text-anchor="start">config, schemas</text>
 <text x="200.0" y="648.0" text-anchor="middle">llm</text>
 <text x="380.0" y="648.0" text-anchor="middle">tickets</text>
-<text x="530.0" y="618.0" text-anchor="middle">classification, extraction, suggestion</text>
+<text x="530.0" y="632.0" text-anchor="middle">classification, extraction, suggestion</text>
 <text x="560.0" y="648.0" text-anchor="middle">report</text>
 <text x="678.0" y="648.0" text-anchor="end">main</text>
 <rect class="pain" x="80.0" y="742.0" width="12" height="12" rx="6"/>

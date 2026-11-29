@@ -16,8 +16,8 @@ CHAR_WIDTH = 6.6  # largura estimada de um caractere de 12 px
 LABEL_ASCENT = 11  # altura estimada do texto acima da linha de base
 LABEL_DESCENT = 3  # e abaixo dela
 LABEL_GAP = 12  # distância da linha de base do rótulo ao centro do ponto
-LABEL_ROW = 15  # passo vertical entre posições candidatas
 LABEL_PAD = 2  # folga entre caixas de rótulo
+LABEL_ROW = LABEL_ASCENT + LABEL_DESCENT + LABEL_PAD  # passo vertical entre candidatas
 LABEL_MARGIN = 2  # folga até a borda da área do gráfico
 LABEL_LEVELS = 12  # quantos níveis acima/abaixo do ponto são tentados
 RADIUS = 6
@@ -145,6 +145,33 @@ def _label_x(i: Fraction, x: float, names: str) -> float:
     return x
 
 
+MS_TEXT = "Main Sequence"
+MS_POSITIONS = (Fraction(1, 2), Fraction(3, 10), Fraction(7, 10), Fraction(1, 5), Fraction(4, 5))
+SQRT_HALF = 0.5**0.5
+
+
+def _ms_box(x: float, y: float) -> Box:
+    """Caixa alinhada aos eixos do texto da Main Sequence, girado 45° em (x, y)."""
+    half = len(MS_TEXT) * CHAR_WIDTH / 2
+    xs, ys = [], []
+    for dx in (-half, half):
+        for dy in (-LABEL_ASCENT, LABEL_DESCENT):
+            xs.append(x + (dx - dy) * SQRT_HALF)
+            ys.append(y + (dx + dy) * SQRT_HALF)
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _ms_anchor(circles) -> tuple[float, float]:
+    """Primeira posição sobre a linha cujo texto não toca nenhum círculo."""
+    for i in MS_POSITIONS:
+        px, py = plot_xy(i, i)
+        x, y = px + 6, py - 8
+        if not _hits_circle(_ms_box(x, y), circles, RADIUS + CIRCLE_GAP):
+            return x, y
+    px, py = plot_xy(0.5, 0.5)
+    return px + 6, py - 8
+
+
 def _candidate_baselines(cy: float):
     """Linhas de base candidatas, em ordem: acima, abaixo, mais acima, mais abaixo..."""
     for level in range(LABEL_LEVELS):
@@ -241,11 +268,13 @@ def render_svg(rows: list[ComponentMetrics], title: str) -> str:
         f'x2="{_n(x2)}" y2="{_n(y2)}" stroke="#2ca02c" '
         'stroke-width="2" stroke-dasharray="6 4"/>'
     )
-    mx, my = plot_xy(0.5, 0.5)
+    groups = _group(rows)
+    circles = [plot_xy(i, a) for i, a, _names, _pain in groups]
+    mx, my = _ms_anchor(circles)
     out.append(
         _text(
-            mx + 6, my - 8, "Main Sequence",
-            f' class="ms-label" transform="rotate(45 {_n(mx + 6)} {_n(my - 8)})"'
+            mx, my, MS_TEXT,
+            f' class="ms-label" transform="rotate(45 {_n(mx)} {_n(my)})"'
             ' text-anchor="middle"',
         )
     )
@@ -258,7 +287,6 @@ def render_svg(rows: list[ComponentMetrics], title: str) -> str:
         _text(ux, uy, useless_name, ' class="zone-name" text-anchor="end"')
     )
 
-    groups = _group(rows)
     for i, a, _names, pain in groups:
         x, y = plot_xy(i, a)
         out.append(
@@ -266,7 +294,8 @@ def render_svg(rows: list[ComponentMetrics], title: str) -> str:
             f'cx="{_n(x)}" cy="{_n(y)}" r="{RADIUS}"/>'
         )
     # o texto em negrito das zonas é mais largo que a estimativa: folga extra
-    obstacles = []
+    ms = _ms_box(mx, my)
+    obstacles = [(ms[0] - LABEL_PAD, ms[1] - LABEL_PAD, ms[2] + LABEL_PAD, ms[3] + LABEL_PAD)]
     for box in (
         label_box(zx, zy, pain_name, "start"),
         label_box(ux, uy, useless_name, "end"),
