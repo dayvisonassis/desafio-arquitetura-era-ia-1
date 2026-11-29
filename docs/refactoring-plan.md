@@ -133,8 +133,8 @@ Em relação à `v1-coupled`, a F1 deixou de importar `config` e `llm` e passou 
 (Ce de `classification` caiu de 3 para 2, e o Ca de `config` de 6 para 5 e o de `llm` de 4 para 3); nasceram `ports`
 (A = 1,00, D = 0,00) e `gateway` (I = 0,50, D = 0,50, só `main` o importa). Continuam na zona de dor `config`,
 `llm` e `schemas`: `config` e `llm` ainda atendem F2, F3 e F4, que só migram nas próximas tarefas, e `schemas` é a
-exceção declarada (tipos de valor). `tickets` aparece na tabela com a mesma medida do alvo porque já é módulo do
-código recebido. Os três componentes que o piloto já deixa na forma final, `ports`, `gateway` e `classification`,
+exceção declarada (tipos de valor). `tickets` coincide com o alvo só nos números (Ce = 1, Ca = 1): hoje depende de
+`config` e é importado por `report`; no alvo depende de `ports` e só `main` o importa. Migra junto com a F3. Os três componentes que o piloto já deixa na forma final, `ports`, `gateway` e `classification`,
 batem com o alvo (o Ca de `ports` é 2 e não 6 porque só `gateway` e `classification` o usam por enquanto).
 
 ## Revisões
