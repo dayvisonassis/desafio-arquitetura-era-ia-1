@@ -97,10 +97,8 @@ def _dependencies(
                     continue
                 base = parts[1:]
             for alias in node.names:
-                if alias.name == "*":
-                    continue
                 named = ".".join(base + [alias.name])
-                if named in components:
+                if alias.name != "*" and named in components:
                     deps.add(named)
                 elif ".".join(base) in components:
                     deps.add(".".join(base))

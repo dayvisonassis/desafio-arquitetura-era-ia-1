@@ -109,6 +109,25 @@ def test_duplicate_and_nested_imports_count_once(make_pkg):
     assert rows["b"].ca == 1
 
 
+def test_star_import_from_component_counts(make_pkg):
+    rows = by(
+        measure(
+            make_pkg(
+                {
+                    "a.py": "from .b import *\n",
+                    "c.py": "from helpdesk.b import *\n",
+                    "d.py": "from . import *\n",
+                    "b.py": "",
+                }
+            )
+        )
+    )
+    assert rows["a"].ce == 1
+    assert rows["c"].ce == 1
+    assert rows["d"].ce == 0
+    assert rows["b"].ca == 2
+
+
 def test_instability(make_pkg, tmp_path):
     rows = by(measure(make_pkg(RELATIVE_PKG)))
     assert rows["main"].i == 1
