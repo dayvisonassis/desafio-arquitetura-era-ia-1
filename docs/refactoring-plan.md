@@ -1,0 +1,150 @@
+# Plano de refatoração
+
+Este plano guia a passagem da `v1-coupled` para a `v2-decoupled`: a aplicação deixa de conhecer provider, nome de
+modelo físico, formato de API e credencial de provider, e passa a pedir uma **capacidade** por nome lógico a um AI
+Gateway (LiteLLM, serviço `gateway` do compose). A refatoração é guiada pela métrica de acoplamento (Main Sequence)
+e protegida pela suíte de caracterização, que está congelada desde a tag `v1-coupled`.
+
+Todos os números usam a régua fixa do `metrics/coupling.py` (a mesma nas três medições): componente é cada módulo
+`.py` de `app/helpdesk/` (exceto `__init__.py`); dependência é um import que resolve para outro componente; Ca é
+quantos componentes importam este; Ce é quantos este importa; I = Ce / (Ce + Ca); A = classes abstratas
+(`Protocol` ou `ABC`) ÷ total de classes; D = |A + I − 1|. Zona de dor: A < 0,5, I < 0,5 e D ≥ 0,5. Valores com
+duas casas e vírgula decimal.
+
+## Ponto de partida
+
+Medição da `v1-coupled` (`metrics/results/v1-coupled.csv`):
+
+| Componente | Ca | Ce | I | A | D |
+|---|---|---|---|---|---|
+| `classification` | 1 | 3 | 0,75 | 0,00 | 0,25 |
+| `config` | 6 | 0 | 0,00 | 0,00 | 1,00 |
+| `extraction` | 1 | 3 | 0,75 | 0,00 | 0,25 |
+| `llm` | 4 | 1 | 0,20 | 0,00 | 0,80 |
+| `main` | 0 | 5 | 1,00 | 0,00 | 0,00 |
+| `report` | 1 | 4 | 0,80 | 0,00 | 0,20 |
+| `schemas` | 5 | 0 | 0,00 | 0,00 | 1,00 |
+| `suggestion` | 1 | 3 | 0,75 | 0,00 | 0,25 |
+| `tickets` | 1 | 1 | 0,50 | 0,00 | 0,50 |
+
+Na zona de dor (A < 0,5, I < 0,5, D ≥ 0,5): **`config`** (I 0,00, D 1,00), **`llm`** (I 0,20, D 0,80) e
+**`schemas`** (I 0,00, D 1,00). `tickets` tem D = 0,50 mas I = 0,50, então não satisfaz I < 0,5 e fica fora da zona.
+
+De onde vem o acoplamento: as quatro features importam `config` e `llm` (`from . import config, llm`), e `llm`
+instancia diretamente os SDKs `openai` e `anthropic` com as chaves e os nomes de modelo vindos de `config`. Trocar
+provider, modelo ou credencial atravessa todas as features. Nenhum componente é abstrato (A = 0,00 em todos), então
+nada permite substituir uma peça sem tocar nos consumidores.
+
+## Componentes-alvo e estratégia
+
+Estrutura-alvo de `app/helpdesk/`, com os valores esperados pela mesma régua:
+
+| Componente | Papel | Estratégia | Motivo | Ce | Ca | I | A | D |
+|---|---|---|---|---|---|---|---|---|
+| `ports` | `Protocol`s `LanguageModel` (`complete(capability, task, content) -> str`) e `TicketSource` (`in_period(start, end) -> list[dict]`) | Aumentar A; inverter a dependência | Features e adaptadores passam a depender de contratos abstratos, não de implementações | 0 | 6 | 0,00 | 1,00 | 0,00 |
+| `gateway` | O único componente que fala com o gateway (SDK `openai` apontado para ele): `class GatewayLanguageModel(LanguageModel)` | Inverter a dependência; reduzir Ca | Isola o detalhe volátil de IA num lugar só; só o ponto de composição o importa | 1 | 1 | 0,50 | 0,00 | 0,50 |
+| `tickets` | `class JsonlTicketSource(TicketSource)`, lê `data/tickets.jsonl` | Inverter a dependência | A fonte de tickets passa a ser um adaptador da porta `TicketSource`, trocável sem tocar no `report` | 1 | 1 | 0,50 | 0,00 | 0,50 |
+| `classification`, `suggestion`, `extraction`, `report` | Features; recebem as portas por parâmetro, cada uma com a constante da sua capacidade | Compor em vez de herdar; inverter a dependência | Recebem o que precisam em vez de importar `config` e `llm`; o nome lógico fica na feature | 2 | 1 | 0,67 | 0,00 | 0,33 |
+| `main` | Ponto de composição: lê o ambiente, monta o adaptador do gateway e a fonte de tickets, liga as rotas | Reduzir Ca (nada importa `main`) | Concentra a montagem num lugar só, o único que conhece as implementações concretas | 7 | 0 | 1,00 | 0,00 | 0,00 |
+| `schemas` | Tipos de valor (pydantic) | Nenhuma (estável por natureza) | Tipos de valor do domínio: concretos e sem dependências por definição | 0 | 5 | 0,00 | 0,00 | 1,00 |
+
+Em `ports`, Ca = 6: `gateway`, `tickets` e as quatro features. Em `main`, Ce = 7: as quatro features, `gateway`,
+`tickets` e `schemas`. Em `schemas`, Ca = 5: as quatro features e `main`.
+
+**O que sai e por quê**
+
+- **`config` deixa de existir.** Era o maior ponto de acoplamento da v1 (Ca = 6) e, por ser concreto e sem
+  dependências, fica na zona de dor enquanto todos o importarem. Estratégia: reduzir Ca até zero. A configuração
+  passa a ser lida no ponto de composição (`main`) e entregue a quem precisa: URL e chave ao adaptador do gateway,
+  o caminho do arquivo ao `tickets`, e `TICKETS_PER_CALL` vira constante do `report`.
+- **`llm` deixa de existir.** O `gateway` o substitui (o SDK `openai` apontado para o gateway atende todas as
+  capacidades, então o SDK `anthropic` também sai da aplicação), e o `json.loads` passa a ser chamado direto nas
+  features. Estratégia: inverter a dependência, trocando um módulo concreto por uma porta e um adaptador.
+
+**Efeito, na métrica, de o adaptador declarar a porta que implementa.** `GatewayLanguageModel(LanguageModel)` e
+`JsonlTicketSource(TicketSource)` declaram nominalmente a porta que implementam. O motivo é de projeto: o contrato
+fica explícito e verificável. O efeito colateral na métrica é que o adaptador passa a depender de `ports`
+(I = 0,50) em vez de ficar isolado (I = 0,00, e portanto na zona de dor, por ser concreto). Isso é declarado aqui, e
+será repetido no ADR da métrica, para não parecer um import adicionado só para fugir da fórmula: a dependência existe
+porque o contrato é parte do desenho, e não foi acrescentada para mudar o número.
+
+**`schemas` continua na zona de dor, por escolha.** Tipos de valor do domínio são o caso típico de componente
+concreto estável que o enunciado aceita como exceção. A exceção será declarada com justificativa no ADR da métrica.
+`gateway` e as features nunca são exceção, e não são: nenhum deles está na zona de dor na estrutura-alvo.
+
+## Critério de pronto
+
+A refatoração está pronta quando todos os itens abaixo valem, e cada um se verifica por um comando:
+
+| Critério | Verificação |
+|---|---|
+| A suíte de caracterização passa sem alteração | `python -m pytest tests/characterization -q` (23 passed) e `git diff v1-coupled -- tests/characterization/` vazio |
+| Nenhum componente na zona de dor (A < 0,5, I < 0,5 e D ≥ 0,5), exceto `schemas` | Rodar o script de métrica sobre `app/helpdesk/` e ler `metrics/results/v2-decoupled.csv` |
+| Só `gateway` importa o SDK `openai`; nenhuma feature importa `gateway`; só `main` depende dele | `grep -rnE "^(from\|import) (openai\|anthropic)" app/helpdesk/` e `grep -rnE "import gateway\|from \.gateway\|from \. import .*gateway" app/helpdesk/` |
+| A aplicação não conhece nome de modelo físico nem chave de provider | `grep -rE "gpt-fake\|claude-fake" app/` e `grep -rE "FAKE_OPENAI_KEY\|FAKE_ANTHROPIC_KEY\|sk-fake-openai\|sk-ant-fake" app/`, ambos vazios |
+| O ambiente do serviço `app` não tem as chaves dos providers | `docker compose exec app env` sem elas; `docker compose config` sem `env_file` nem variável com essas chaves no serviço `app` |
+| Cada tarefa chega ao `large` da capacidade | Com a suíte rodando, `GET http://localhost:8090/admin/calls` mostra as chamadas de cada tarefa no modelo `large` configurado no gateway para a capacidade |
+| A subida é um comando só | `cp .env.example .env && docker compose up -d --build --wait` termina com código 0 e `curl -s localhost:8000/health` responde 200 |
+
+A métrica é o juiz do desenho; a suíte é o juiz do comportamento. Um não substitui o outro: estrutura boa que muda o
+comportamento externo é rejeitada, e comportamento preservado com componente na zona de dor também.
+
+## Piloto
+
+**Escopo: a F1 (classificação).** É a feature mais simples e exercita sozinha a porta `LanguageModel`, o adaptador
+do gateway e a composição em `main`. As outras três features continuam chamando o provider direto durante o piloto,
+de modo que o piloto isola o efeito da mudança antes de escalar para F2, F3 (com a porta `TicketSource`) e F4.
+
+**O que o piloto observa**
+
+1. A métrica depois do piloto, comparada com a da `v1-coupled`.
+2. A suíte de caracterização inteira passando (23 testes, sem alteração).
+3. Pelo `/admin/calls`, que a F1 chega ao `large` certo pelo nome lógico `helpdesk-classify`.
+4. Com o primário da F1 em `error_500`, quantas chamadas chegam ao provider, quanto tempo isso leva e o que o
+   cliente recebe pela borda. Esse número mostra se as tentativas se multiplicam (retry do SDK da aplicação contra o
+   retry padrão do gateway) e decide onde os retries ficam até a etapa de resiliência, que fecha a política
+   completa de timeout, retry com backoff e fallback.
+
+### Medição antes
+
+A da `v1-coupled`, na tabela de "Ponto de partida" acima (`metrics/results/v1-coupled.csv`). Zona de dor: `config`,
+`llm` e `schemas`. Quatro features com Ce = 3 ou 4 (todas dependem de `config` e `llm`), nenhuma abstração
+(A = 0,00 em todos os componentes).
+
+### Medição depois
+
+_Preenchido ao fim do piloto._
+
+## Revisões
+
+_Registradas a partir do que o piloto e a medição mostrarem._
+
+## Handoff para o agente
+
+**Como o trabalho é entregue.** A refatoração é feita por agentes de IA, em tarefas pequenas e independentes:
+
+- Cada tarefa tem um **brief** próprio: arquivos a tocar, interfaces, restrições globais e o que conferir ao fim.
+- O **implementador** é um subagente em Claude Sonnet 5.5. O **revisor** é um subagente independente em Claude
+  Opus 5.5, usado na revisão da tarefa, na reanálise após correção e na revisão final da branch. A sessão que
+  planeja e arbitra (o controlador) roda em Claude Opus 5.5. O implementador nunca revisa o próprio trabalho.
+- Uma rejeição volta ao mesmo implementador para uma rodada de correção, seguida de uma reanálise com escopo
+  restrito, em até 5 rodadas.
+
+**Como o resultado é aceito ou rejeitado.** O revisor decide com base em evidência, não em leitura do diff:
+
+- **Suíte de caracterização:** `python -m pytest tests/characterization -q` tem de passar sem alteração. Falha, ou
+  arquivo da suíte modificado, rejeita.
+- **Métrica:** o script roda sobre `app/helpdesk/` e o CSV é comparado com a estrutura-alvo. Componente novo na zona
+  de dor (fora a exceção declarada de `schemas`), ou dependência sem motivo de projeto, rejeita. Um import que só
+  existe para mudar o número também rejeita.
+- **Critério de pronto:** cada item da tabela acima, pelo comando que o verifica. Nome de modelo físico ou chave de
+  provider em `app/`, chave mestra do gateway no ambiente do `app`, ou subida que exige passo manual, rejeita.
+- **Fronteiras do projeto:** nada em `provider-fake/`, `edge/`, `data/` ou `tests/characterization/` é alterado.
+
+Achados menores podem ser adiados para a revisão final da fase; achado importante rejeita a tarefa.
+
+**Registro**
+
+| Tarefa | O que foi entregue ao agente | Resultado da revisão | Evidência |
+|---|---|---|---|
+| Fase 4, Task 1: gateway no compose | Um brief com a configuração do LiteLLM (as quatro capacidades lógicas e seus modelos `large`), o script que cria a chave virtual da aplicação sem passo manual e os serviços `gateway-db`, `gateway` e `gateway-keys`; mais uma decisão do controlador: o serviço `app` deixa o `env_file` e recebe só as variáveis que usa, para a chave mestra do gateway não chegar a ele. | Rejeitado na primeira revisão, com 1 achado importante: o agente trocou o serviço de execução única `gateway-keys` (desenho aprovado) por um "plano B" (chave criada dentro do contêiner do gateway), com base numa premissa falsa sobre o `docker compose up --wait`. O revisor reproduziu o cenário e mostrou que o `--wait` termina com 0 quando o `app` depende do `gateway-keys`. Aprovado depois de 1 rodada de correção (voltou ao desenho aprovado, com o `app` esperando o `gateway-keys` terminar). 8 achados menores adiados para a revisão final da fase. | Commits `8592dc0` e `051e613`. `cp .env.example .env && docker compose up -d --build --wait` com código 0 duas vezes seguidas (o `gateway-keys` termina com 0 nas duas: "criada" e depois "já existe"). As quatro capacidades respondem 200 e aparecem em `/admin/calls` no modelo `large` da tabela e com a tarefa certa. Chave inválida e chave ausente recebem 401 sem chamada nova em `/admin/calls`. `docker compose exec app env` sem a chave mestra. Suíte de caracterização 23/23. |
