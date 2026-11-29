@@ -19,6 +19,10 @@ RADIUS = 6
 
 STYLE = (
     "text{font-family:Arial,Helvetica,sans-serif;font-size:12px;fill:#222}"
+    ".title{font-size:18px;font-weight:bold}"
+    ".axis-title{font-size:14px}"
+    ".ms-label{fill:#1b6e1b}"
+    ".zone-name{font-weight:bold}"
     ".axis{stroke:#444;stroke-width:1}"
     ".grid{stroke:#ddd;stroke-width:1}"
     ".pain{fill:#d62728;stroke:#7f1d1d;stroke-width:1.5}"
@@ -117,7 +121,7 @@ def render_svg(rows: list[ComponentMetrics], title: str) -> str:
         f'<rect width="{WIDTH}" height="{HEIGHT}" fill="#ffffff"/>',
         _text(
             WIDTH / 2, 30, title,
-            ' text-anchor="middle" font-size="18" font-weight="bold"',
+            ' class="title" text-anchor="middle"',
         ),
         # zonas sombreadas: dor (A + I <= 0,5) e inutilidade (A + I >= 1,5)
         _polygon([plot_xy(0, 0), plot_xy(0.5, 0), plot_xy(0, 0.5)], "#d62728"),
@@ -146,13 +150,13 @@ def render_svg(rows: list[ComponentMetrics], title: str) -> str:
     out.append(
         _text(
             (left + right) / 2, bottom + 50,
-            "Instabilidade (I)", ' text-anchor="middle" font-size="14"',
+            "Instabilidade (I)", ' class="axis-title" text-anchor="middle"',
         )
     )
     out.append(
         _text(
             0, 0, "Abstração (A)",
-            ' text-anchor="middle" font-size="14" '
+            ' class="axis-title" text-anchor="middle" '
             f'transform="translate(24 {_n((top + bottom) / 2)}) rotate(-90)"',
         )
     )
@@ -168,15 +172,15 @@ def render_svg(rows: list[ComponentMetrics], title: str) -> str:
     out.append(
         _text(
             mx + 6, my - 8, "Main Sequence",
-            f' fill="#1b6e1b" transform="rotate(45 {_n(mx + 6)} {_n(my - 8)})"'
+            f' class="ms-label" transform="rotate(45 {_n(mx + 6)} {_n(my - 8)})"'
             ' text-anchor="middle"',
         )
     )
     zx, zy = plot_xy(0.02, 0.45)
-    out.append(_text(zx, zy, "Zona de dor", ' font-weight="bold"'))
+    out.append(_text(zx, zy, "Zona de dor", ' class="zone-name"'))
     ux, uy = plot_xy(0.98, 0.55)
     out.append(
-        _text(ux, uy, "Zona de inutilidade", ' text-anchor="end" font-weight="bold"')
+        _text(ux, uy, "Zona de inutilidade", ' class="zone-name" text-anchor="end"')
     )
 
     groups = _group(rows)

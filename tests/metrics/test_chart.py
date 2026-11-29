@@ -1,4 +1,4 @@
-import xml.etree.ElementTree as ET
+﻿import xml.etree.ElementTree as ET
 from fractions import Fraction
 from pathlib import Path
 
@@ -93,3 +93,21 @@ def test_cli_writes_svg_next_to_csv(make_pkg, tmp_path, monkeypatch):
         svg.unlink(missing_ok=True)
         if not existed and results.is_dir() and not any(results.iterdir()):
             results.rmdir()
+
+def test_text_overrides_are_classes_not_attributes():
+    """Atributos de apresentaÃ§Ã£o perdem para a regra `text{}` do <style>."""
+    root = parse()
+    by_text = {
+        "".join(t.itertext()): t
+        for t in root.iter("{http://www.w3.org/2000/svg}text")
+    }
+    assert by_text["Main Sequence: teste"].get("class") == "title"
+    assert by_text["Instabilidade (I)"].get("class") == "axis-title"
+    assert by_text["AbstraÃ§Ã£o (A)"].get("class") == "axis-title"
+    assert by_text["Main Sequence"].get("class") == "ms-label"
+    for text in by_text.values():
+        for attr in ("font-size", "fill", "font-weight"):
+            assert text.get(attr) is None
+    css = root.find("s:style", NS).text
+    for rule in (".title{", ".axis-title{", ".ms-label{"):
+        assert rule in css
