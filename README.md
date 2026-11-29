@@ -275,7 +275,7 @@ O que cada feature devolve pela borda (`localhost:8000`) quando não há `large`
 |---|---|---|
 | F1 Classificar | `200` com a resposta do `anthropic/claude-fake-mini` | `503` `{"detail": "Classificação indisponível: nenhum modelo disponível no momento"}` |
 | F2 Sugerir resposta | `200` com a resposta do `openai/gpt-fake-mini` | `503` `{"detail": "Sugestão indisponível: nenhum modelo disponível no momento"}` |
-| F3 Relatório de temas | período curto (um lote, por exemplo 1 dia): `200` com a resposta do `openai/gpt-fake-mini` | `503` `{"detail": "Relatório indisponível: nenhum modelo disponível no momento"}` |
+| F3 Relatório de temas | período curto (por exemplo, 1 dia: um ou dois lotes de 150 tickets): `200` com a resposta do `openai/gpt-fake-mini` | `503` `{"detail": "Relatório indisponível: nenhum modelo disponível no momento"}` |
 | F4 Extrair dados | `503` `{"detail": "Extração indisponível: nenhum modelo com a precisão exigida está disponível"}` (sem modelo fraco) | o mesmo `503` |
 
 Outros casos:
@@ -283,7 +283,7 @@ Outros casos:
 - Quando o gateway recusa a chave da própria aplicação (orçamento ou limite de requisições), a aplicação responde `429` `{"detail": "Limite de uso de IA da aplicação atingido"}`. Um `429` do provider não é isso: com a cadeia inteira em `error_429`, a resposta é `503` (sem modelo).
 - Outros erros `4xx` do gateway (por exemplo, uma chave inválida) continuam como na v1: `500`.
 - Limite conhecido, até a fase do streaming e do assíncrono: a F2 com o primário em `timeout` responde `503` em cerca de 28 s (medido: 28,03 s), porque os 25 s do primário mais cerca de 16 s no outro provider não cabem nos 28 s da aplicação. A F3 de um lote com o primário em `timeout` responde com sucesso em cerca de 25 s. A F1 com o primário em `timeout` responde em cerca de 6,5 s.
-- Mesmo limite, para a F3 com mais de um lote (inclusive o mês inteiro): a rota continua síncrona, e os lotes são chamados em sequência. Pela configuração, o tempo passa dos 30 s da borda, que devolve `504`, até a fase do assíncrono (é o que a Dor 1 já mostra). Com os dois `large` em `timeout`, a F2 e a F3 respondem `503`: os timeouts por tentativa (25 s na F2, 15 s por destino na F3) somados passam dos 28 s da aplicação. A coluna "Sem nenhum `large`" vale para falha imediata (`error_500`), não para `timeout`.
+- Períodos longos, como o mês inteiro (34 lotes em sequência): a rota continua síncrona, o tempo total passa dos 30 s da borda e ela devolve `504`, até a fase do assíncrono (Dor 1). Um dia de dois lotes cabe: 18,85 s com o provider normal e 13,89 s com os dois `large` em `error_500` (medidos). Com o primário em `timeout`, cada lote gasta cerca de 25 s (conta: o timeout por tentativa), então dois lotes já não cabem. Com os dois `large` em `timeout`, F2 e F3 devolvem `503` (F2 medida em 28,03 s; F3 de um lote em 28,09 s). F1 e F4 seguem a coluna "Sem nenhum `large`": F1 respondeu pelo `claude-fake-mini` em 10,45 s e F4 devolveu o `503` em 10,10 s.
 
 ## Troca de modelo
 
