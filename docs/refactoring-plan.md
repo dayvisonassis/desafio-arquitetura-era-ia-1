@@ -33,7 +33,7 @@ Medição da `v1-coupled` (`metrics/results/v1-coupled.csv`):
 Na zona de dor (A < 0,5, I < 0,5, D ≥ 0,5): **`config`** (I 0,00, D 1,00), **`llm`** (I 0,20, D 0,80) e
 **`schemas`** (I 0,00, D 1,00). `tickets` tem D = 0,50 mas I = 0,50, então não satisfaz I < 0,5 e fica fora da zona.
 
-De onde vem o acoplamento: as quatro features importam `config` e `llm` (`from . import config, llm`), e `llm`
+De onde vem o acoplamento: as quatro features importam `config` e `llm` (`from . import config, llm`), e
 cada feature escolhe o provider e o modelo (`llm.call_openai(config.CLASSIFICATION_MODEL, …)`); `llm` instancia
 diretamente os SDKs `openai` e `anthropic` com as chaves e URLs de `config`. Trocar provider, modelo ou credencial
 atravessa todas as features. Nenhum componente é abstrato (A = 0,00 em todos), então nada permite substituir uma peça
