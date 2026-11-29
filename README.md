@@ -187,11 +187,14 @@ curl -s localhost:8000/health
 
 ### Testes de caracterização
 
-Exigem Python 3.11+ e o compose no ar (passo acima). Na raiz do repositório:
+Exigem Python 3.11+ e o compose no ar (passo acima). Recomendamos rodar dentro de um ambiente virtual:
+`python -m venv .venv && source .venv/bin/activate` (no Windows, `.venv\Scripts\activate`). Na raiz do repositório:
 
 ```bash
-pip install -r tests/requirements.txt && pytest tests/characterization -q
+python -m pip install -r tests/requirements.txt && python -m pytest tests/characterization -q
 ```
+
+A suíte começa chamando `POST /admin/reset` no provedor. Isso volta os modos de falha ao normal e apaga o registro de `/admin/calls`. A execução leva cerca de 1 minuto.
 
 Variáveis de ambiente opcionais:
 

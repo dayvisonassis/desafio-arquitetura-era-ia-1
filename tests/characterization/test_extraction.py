@@ -24,6 +24,6 @@ def test_extraction(client, ticket_text, example_ticket, case, ticket_id, order_
 def test_extraction_missing_ticket_id(client):
     r = client.post("/tickets/extraction", json={"text": "sem id"})
     assert r.status_code == 422
-    detail = r.json()["detail"]
-    assert detail[0]["type"] == "missing"
-    assert detail[0]["loc"] == ["body", "ticket_id"]
+    assert [(e["type"], e["loc"]) for e in r.json()["detail"]] == [
+        ("missing", ["body", "ticket_id"])
+    ]

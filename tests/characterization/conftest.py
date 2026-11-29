@@ -3,7 +3,7 @@
 Pré-requisitos: compose no ar (`docker compose up -d --build --wait`, com o `.env`
 copiado de `.env.example`). Comando único, na raiz do repositório:
 
-    pip install -r tests/requirements.txt && pytest tests/characterization -q
+    python -m pip install -r tests/requirements.txt && python -m pytest tests/characterization -q
 
 A suíte fala só com a borda (HELPDESK_URL) e, apenas para `POST /admin/reset`,
 com o provedor (PROVIDER_URL).

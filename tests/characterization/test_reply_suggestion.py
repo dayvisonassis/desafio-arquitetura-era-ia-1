@@ -10,6 +10,6 @@ def test_reply_suggestion_example(client, example_ticket, expected):
 def test_reply_suggestion_empty_ticket_id(client):
     r = client.post("/tickets/reply-suggestion", json={"ticket_id": "", "text": "x"})
     assert r.status_code == 422
-    detail = r.json()["detail"]
-    assert detail[0]["type"] == "string_too_short"
-    assert detail[0]["loc"] == ["body", "ticket_id"]
+    assert [(e["type"], e["loc"]) for e in r.json()["detail"]] == [
+        ("string_too_short", ["body", "ticket_id"])
+    ]

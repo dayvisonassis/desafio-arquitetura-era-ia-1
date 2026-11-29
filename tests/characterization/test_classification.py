@@ -25,6 +25,6 @@ def test_classification(client, ticket_text, example_ticket, case, ticket_id, ca
 def test_classification_empty_text(client):
     r = client.post("/tickets/classification", json={"ticket_id": "TK-1", "text": ""})
     assert r.status_code == 422
-    detail = r.json()["detail"]
-    assert detail[0]["type"] == "string_too_short"
-    assert detail[0]["loc"] == ["body", "text"]
+    assert [(e["type"], e["loc"]) for e in r.json()["detail"]] == [
+        ("string_too_short", ["body", "text"])
+    ]

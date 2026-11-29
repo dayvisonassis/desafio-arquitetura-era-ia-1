@@ -35,6 +35,6 @@ def test_topics_start_after_end(client):
 def test_topics_invalid_date_format(client):
     r = client.post("/reports/topics", json={"start": "ontem", "end": "2026-08-01"})
     assert r.status_code == 422
-    detail = r.json()["detail"]
-    assert detail[0]["type"] == "date_from_datetime_parsing"
-    assert detail[0]["loc"] == ["body", "start"]
+    assert [(e["type"], e["loc"]) for e in r.json()["detail"]] == [
+        ("date_from_datetime_parsing", ["body", "start"])
+    ]
