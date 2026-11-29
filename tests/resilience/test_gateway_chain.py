@@ -52,10 +52,8 @@ def test_primary_500_falls_back_to_other_provider(provider, gateway, capability)
     provider.fail(primary_provider, primary, "error_500")
     response = gateway(model=capability, task=task)
     assert response.status_code == 200, response.text
-    calls = summary(provider.calls())
-    failed = [c for c in calls if c == (primary, 500)]
-    assert 1 <= len(failed) <= 2
-    assert calls == failed + [(alt, 200)]
+    # 2 tentativas no primário (1 retry), depois o sucesso no equivalente.
+    assert summary(provider.calls()) == [(primary, 500)] * 2 + [(alt, 200)]
 
 
 @pytest.mark.parametrize("capability", CAPABILITIES)
@@ -65,13 +63,13 @@ def test_both_large_500_uses_weak_model(provider, gateway, capability):
     provider.fail(alt_provider, alt, "error_500")
     response = gateway(model=capability, task=task)
     calls = summary(provider.calls())
+    exhausted = [(primary, 500)] * 2 + [(alt, 500)] * 2
     if weak is None:
         assert response.status_code >= 400, response.text
-        assert not [c for c in calls if "mini" in c[0]]
+        assert calls == exhausted
     else:
         assert response.status_code == 200, response.text
-        assert calls[-1] == (weak[1], 200)
-        assert all(status == 500 for _, status in calls[:-1])
+        assert calls == exhausted + [(weak[1], 200)]
 
 
 def test_primary_timeout_moves_on_without_retry(provider, gateway):
