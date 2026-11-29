@@ -1,7 +1,9 @@
 services:
   provider-fake:
     build: ./provider-fake
-    env_file: .env
+    environment:
+      FAKE_OPENAI_KEY: ${FAKE_OPENAI_KEY}
+      FAKE_ANTHROPIC_KEY: ${FAKE_ANTHROPIC_KEY}
     ports:
       - "8090:8090"
 
@@ -52,13 +54,15 @@ services:
       provider-fake:
         condition: service_healthy
 
-  # Execução única: cria a chave virtual da aplicação (idempotente) e termina.
+  # Execução única: converge as chaves virtuais (aplicação e demonstração) e termina.
   gateway-keys:
     image: ghcr.io/berriai/litellm:v1.102.1
     entrypoint: ["python", "/gateway/create_keys.py"]
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
       HELPDESK_GATEWAY_KEY: ${HELPDESK_GATEWAY_KEY}
+      GOVERNANCE_BUDGET_KEY: ${GOVERNANCE_BUDGET_KEY}
+      GOVERNANCE_RPM_KEY: ${GOVERNANCE_RPM_KEY}
     volumes:
       - ./gateway:/gateway:ro
     restart: "no"

@@ -1,4 +1,4 @@
-"""Cria a chave virtual da aplicação no gateway. Só biblioteca padrão; idempotente."""
+"""Converge as chaves virtuais do gateway: a da aplicação e as duas de demonstração. Só biblioteca padrão."""
 
 import json
 import os
@@ -7,16 +7,30 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import NoReturn
 
 GATEWAY_URL = os.environ.get("GATEWAY_URL", "http://gateway:4000")
 MASTER_KEY = os.environ.get("LITELLM_MASTER_KEY", "")
 APP_KEY = os.environ.get("HELPDESK_GATEWAY_KEY", "")
+BUDGET_KEY = os.environ.get("GOVERNANCE_BUDGET_KEY", "")
+RPM_KEY = os.environ.get("GOVERNANCE_RPM_KEY", "")
 CAPABILITIES = ["helpdesk-classify", "helpdesk-suggest", "helpdesk-topics", "helpdesk-extract"]
 WAIT_SECONDS = 120
 POLL_INTERVAL = 2
 
+# A chave da aplicação mantém o gasto entre subidas (teto real); as de demonstração são recriadas.
+APP_SPEC = {
+    "key_alias": "helpdesk-app",
+    "models": CAPABILITIES,
+    "max_budget": 20,
+    "budget_duration": "30d",
+    "rpm_limit": 120,
+}
+BUDGET_SPEC = {"key_alias": "demo-orcamento", "models": ["helpdesk-classify"], "max_budget": 0.0001}
+RPM_SPEC = {"key_alias": "demo-limite", "models": ["helpdesk-classify"], "rpm_limit": 1}
 
-def fail(message: str) -> None:
+
+def fail(message: str) -> NoReturn:
     print(message, file=sys.stderr)
     sys.exit(1)
 
@@ -32,6 +46,10 @@ def request(method: str, path: str, body: dict | None = None) -> tuple[int, str]
             return resp.status, resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as err:
         return err.code, err.read().decode("utf-8", errors="replace")
+    except TimeoutError:
+        fail(f"Tempo esgotado ao chamar {method} {path} no gateway.")
+    except urllib.error.URLError as err:
+        fail(f"Não foi possível conectar ao gateway em {GATEWAY_URL}: {err.reason}")
 
 
 def wait_for_gateway() -> None:
@@ -47,28 +65,58 @@ def wait_for_gateway() -> None:
     fail(f"O gateway não respondeu em {WAIT_SECONDS} s em {GATEWAY_URL}/health/liveliness.")
 
 
-def key_exists() -> bool:
-    query = urllib.parse.urlencode({"key": APP_KEY})
+def key_exists(key: str) -> bool:
+    query = urllib.parse.urlencode({"key": key})
     status, _ = request("GET", f"/key/info?{query}")
     return status == 200
 
 
+def generate(key: str, spec: dict) -> None:
+    status, text = request("POST", "/key/generate", {"key": key, **spec})
+    if status != 200:
+        fail(f"Falha ao criar a chave '{spec['key_alias']}' (HTTP {status}): {text}")
+
+
+def converge_app_key() -> None:
+    if key_exists(APP_KEY):
+        status, text = request("POST", "/key/update", {"key": APP_KEY, **APP_SPEC})
+        if status != 200:
+            fail(f"Falha ao atualizar a chave '{APP_SPEC['key_alias']}' (HTTP {status}): {text}")
+        print("Chave da aplicação já existia: limites atualizados, gasto preservado.")
+        return
+    generate(APP_KEY, APP_SPEC)
+    print("Chave da aplicação criada com teto mensal e limite de requisições.")
+
+
+def recreate_demo_key(key: str, spec: dict) -> None:
+    existed = key_exists(key)
+    if existed:
+        status, text = request("POST", "/key/delete", {"keys": [key]})
+        if status != 200:
+            fail(f"Falha ao apagar a chave '{spec['key_alias']}' (HTTP {status}): {text}")
+    generate(key, spec)
+    # Apagar a chave não limpa o contador de gasto em memória do gateway (a mesma chave volta com o
+    # gasto antigo); zerar explicitamente garante que o roteiro de orçamento funcione a cada subida.
+    status, text = request("POST", f"/key/{urllib.parse.quote(key, safe='')}/reset_spend", {"reset_to": 0})
+    if status != 200:
+        fail(f"Falha ao zerar o gasto da chave '{spec['key_alias']}' (HTTP {status}): {text}")
+    print(f"Chave de demonstração '{spec['key_alias']}' {'recriada' if existed else 'criada'} com gasto zerado.")
+
+
 def main() -> None:
-    if not MASTER_KEY or not APP_KEY:
-        fail("Defina LITELLM_MASTER_KEY e HELPDESK_GATEWAY_KEY no ambiente.")
+    required = {
+        "LITELLM_MASTER_KEY": MASTER_KEY,
+        "HELPDESK_GATEWAY_KEY": APP_KEY,
+        "GOVERNANCE_BUDGET_KEY": BUDGET_KEY,
+        "GOVERNANCE_RPM_KEY": RPM_KEY,
+    }
+    missing = [name for name, value in required.items() if not value]
+    if missing:
+        fail("Defina no ambiente: " + ", ".join(missing) + ".")
     wait_for_gateway()
-    status, text = request(
-        "POST",
-        "/key/generate",
-        {"key": APP_KEY, "key_alias": "helpdesk-app", "models": CAPABILITIES},
-    )
-    if status == 200:
-        print("Chave virtual da aplicação criada.")
-        return
-    if key_exists():
-        print("Chave virtual da aplicação já existe.")
-        return
-    fail(f"Falha ao criar a chave virtual (HTTP {status}): {text}")
+    converge_app_key()
+    recreate_demo_key(BUDGET_KEY, BUDGET_SPEC)
+    recreate_demo_key(RPM_KEY, RPM_SPEC)
 
 
 if __name__ == "__main__":
