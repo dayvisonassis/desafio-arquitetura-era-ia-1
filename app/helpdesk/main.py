@@ -1,10 +1,14 @@
+import os
+
 from fastapi import FastAPI
 
 from . import classification, extraction, report, suggestion
+from .gateway import GatewayLanguageModel
 from .schemas import (Classification, OrderData, PeriodInput, ReplySuggestion, TicketInput,
                       TopicsReport)
 
 app = FastAPI(title="Helpdesk")
+language_model = GatewayLanguageModel(os.environ["HELPDESK_GATEWAY_URL"], os.environ["HELPDESK_GATEWAY_KEY"])
 
 
 @app.get("/health")
@@ -14,7 +18,7 @@ def health():
 
 @app.post("/tickets/classification")
 def classify_ticket(ticket: TicketInput) -> Classification:
-    return classification.classify(ticket)
+    return classification.classify(ticket, language_model)
 
 
 @app.post("/tickets/reply-suggestion")

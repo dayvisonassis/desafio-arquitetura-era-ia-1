@@ -113,11 +113,51 @@ A da `v1-coupled`, na tabela de "Ponto de partida" acima (`metrics/results/v1-co
 
 ### Medição depois
 
-_Preenchido ao fim do piloto._
+Medida com `python metrics/coupling.py app/helpdesk piloto` sobre `app/helpdesk/` depois do piloto:
+
+| Componente | Ca | Ce | I | A | D |
+|---|---|---|---|---|---|
+| `classification` | 1 | 2 | 0,67 | 0,00 | 0,33 |
+| `config` | 5 | 0 | 0,00 | 0,00 | 1,00 |
+| `extraction` | 1 | 3 | 0,75 | 0,00 | 0,25 |
+| `gateway` | 1 | 1 | 0,50 | 0,00 | 0,50 |
+| `llm` | 3 | 1 | 0,25 | 0,00 | 0,75 |
+| `main` | 0 | 6 | 1,00 | 0,00 | 0,00 |
+| `ports` | 2 | 0 | 0,00 | 1,00 | 0,00 |
+| `report` | 1 | 4 | 0,80 | 0,00 | 0,20 |
+| `schemas` | 5 | 0 | 0,00 | 0,00 | 1,00 |
+| `suggestion` | 1 | 3 | 0,75 | 0,00 | 0,25 |
+| `tickets` | 1 | 1 | 0,50 | 0,00 | 0,50 |
+
+Em relação à `v1-coupled`, a F1 deixou de importar `config` e `llm` e passou a depender só da porta `ports`
+(Ce de `classification` caiu de 3 para 2, e o Ca de `config` de 6 para 5 e o de `llm` de 4 para 3); nasceram `ports`
+(A = 1,00, D = 0,00) e `gateway` (I = 0,50, D = 0,50, só `main` o importa). Continuam na zona de dor `config`,
+`llm` e `schemas`: `config` e `llm` ainda atendem F2, F3 e F4, que só migram nas próximas tarefas, e `schemas` é a
+exceção declarada (tipos de valor). `tickets` aparece na tabela com a mesma medida do alvo porque já é módulo do
+código recebido. Os três componentes que o piloto já deixa na forma final, `ports`, `gateway` e `classification`,
+batem com o alvo (o Ca de `ports` é 2 e não 6 porque só `gateway` e `classification` o usam por enquanto).
 
 ## Revisões
 
-_Registradas a partir do que o piloto e a medição mostrarem._
+**Piloto: o que o plano original previa e o que a medição mostrou**
+
+1. **Retries multiplicados entre a aplicação e o gateway (regra disparada).**
+   - Observado: com `gpt-fake-large` em `error_500`, uma única F1 pela borda devolveu `500` em 15,8 s e gerou 9
+     chamadas ao provider (a v1 fazia 3 e devolvia `500` em cerca de 1,3 s). Os logs do `gateway` mostram
+     `LiteLLM Retried: 2 times, LiteLLM Max Retries: 2` em cada requisição que ele recebeu: o gateway faz 3 tentativas
+     por requisição (2 retries padrão) e o SDK `openai` da aplicação (`max_retries=2` padrão) fez 3 requisições ao
+     gateway, ou seja 3 x 3 = 9. As duas camadas retentam e os retries se multiplicam.
+   - Muda no plano: até a etapa de resiliência (fase 6) os retries ficam só no gateway. O cliente `openai` do
+     `gateway.py` passa a `max_retries=0`. A política final de timeout, retry com backoff e fallback continua sendo
+     decidida na fase 6, em um lugar só.
+   - Depois da mudança, repetida a mesma sonda: `500` em 4,9 s e 3 chamadas ao provider (as 3 tentativas do gateway).
+     Antes: 9 chamadas e 15,8 s. Depois: 3 chamadas e 4,9 s.
+2. **Métrica dos componentes migrados: sem divergência.** `ports`, `gateway` e `classification` batem com o alvo
+   (`ports` com Ca = 2, esperado menor que o final porque só a F1 o usa). Os demais componentes ainda não migraram e
+   diferem do alvo por construção; os alvos da fase 5 não mudam.
+3. **Comportamento externo: sem diferença.** Suíte de caracterização com 23 passando, sem alteração, antes e depois da
+   mudança de `max_retries`; a F1 pela borda devolve o corpo da v1 e aparece em `/admin/calls` como `classify` em
+   `gpt-fake-large`, com a requisição `helpdesk-classify` nos logs do gateway.
 
 ## Handoff para o agente
 
@@ -148,3 +188,5 @@ Achados menores podem ser adiados para a revisão final da fase; achado importan
 | Tarefa | O que foi entregue ao agente | Resultado da revisão | Evidência |
 |---|---|---|---|
 | Fase 4, Task 1: gateway no compose | Um brief com a configuração do LiteLLM (as quatro capacidades lógicas e seus modelos `large`), o script que cria a chave virtual da aplicação sem passo manual e os serviços `gateway-db`, `gateway` e `gateway-keys`; mais uma decisão do controlador: o serviço `app` deixa o `env_file` e recebe só as variáveis que usa, para a chave mestra do gateway não chegar a ele. | Rejeitado na primeira revisão, com 1 achado importante: o agente trocou o serviço de execução única `gateway-keys` (desenho aprovado) por um "plano B" (chave criada dentro do contêiner do gateway), com base numa premissa falsa sobre o `docker compose up --wait`. O revisor reproduziu o cenário e mostrou que o `--wait` termina com 0 quando o `app` depende do `gateway-keys`. Aprovado depois de 1 rodada de correção (voltou ao desenho aprovado, com o `app` esperando o `gateway-keys` terminar). 8 achados menores adiados para a revisão final da fase. | Commits `8592dc0` e `051e613`. `cp .env.example .env && docker compose up -d --build --wait` com código 0 duas vezes seguidas (o `gateway-keys` termina com 0 nas duas: "criada" e depois "já existe"). As quatro capacidades respondem 200 e aparecem em `/admin/calls` no modelo `large` da tabela e com a tarefa certa. Chave inválida e chave ausente recebem 401 sem chamada nova em `/admin/calls`. `docker compose exec app env` sem a chave mestra. Suíte de caracterização 23/23. |
+| Fase 4, Task 2: `docs/refactoring-plan.md`, versão original | Um brief com as seções do documento, na ordem, e as fontes (o design aprovado e `metrics/results/v1-coupled.csv`), mais a linha da Task 1 desta tabela. | Rejeitado na primeira revisão, com 2 achados importantes: a estratégia "reduzir Ca" no `main`, que já tinha Ca = 0, e o critério de pronto pela métrica sem o comando que o verifica. Aprovado depois de 1 rodada de correção. 9 achados menores adiados para a revisão final da fase. | Commits `fb5ccd5` e `6aed14b`. As 9 linhas da tabela do ponto de partida conferidas com `metrics/results/v1-coupled.csv`. |
+| Fase 4, Task 3: piloto da F1 | Um brief com a porta `LanguageModel`, o adaptador `GatewayLanguageModel`, a F1 recebendo a porta e a composição no `main`; a sonda de falha, a medição e as duas regras de decisão (retries só no gateway se houver mais de 3 chamadas; ajuste dos alvos se um componente divergir). | A registrar. | Suíte de caracterização 23/23 antes e depois do ajuste de retries. F1 pela borda: `200` e `/admin/calls` com uma chamada `classify` em `gpt-fake-large`. Sonda com `error_500`: 9 chamadas e `500` em 15,8 s antes de `max_retries=0`, 3 chamadas e `500` em 4,9 s depois. Métrica: `ports`, `gateway` e `classification` batem com o alvo. |

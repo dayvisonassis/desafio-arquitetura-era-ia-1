@@ -71,6 +71,8 @@ services:
     environment:
       FAKE_OPENAI_KEY: ${FAKE_OPENAI_KEY}
       FAKE_ANTHROPIC_KEY: ${FAKE_ANTHROPIC_KEY}
+      HELPDESK_GATEWAY_URL: http://gateway:4000/v1
+      HELPDESK_GATEWAY_KEY: ${HELPDESK_GATEWAY_KEY}
     volumes:
       - ./data:/data:ro
     healthcheck:
