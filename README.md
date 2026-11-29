@@ -203,7 +203,7 @@ Variáveis de ambiente opcionais:
 
 ### Métrica de acoplamento
 
-O script mede o acoplamento entre os componentes de `app/helpdesk` e gera um CSV e um gráfico SVG (Main Sequence, abstração × instabilidade). Usa só a biblioteca padrão do Python 3.11+, sem instalar nada. Na raiz do repositório, para medir a versão atual:
+O script mede o acoplamento entre os componentes de `app/helpdesk` e gera um CSV e um gráfico SVG (Main Sequence, abstração × instabilidade). Usa só a biblioteca padrão do Python, sem instalar nada. Como o script lê o código com o `ast` do próprio Python, use o Python 3.12+, a mesma versão da aplicação. Na raiz do repositório, para medir a versão atual:
 
 ```bash
 python metrics/coupling.py app/helpdesk main
@@ -219,7 +219,9 @@ git worktree remove ../v1-coupled-checkout
 
 Os resultados ficam em `metrics/results/<nome>.csv` e `metrics/results/<nome>.svg`.
 
-Testes do script:
+Para conferir que a medição reproduz a versionada, rode os comandos da tag e depois `git status --short metrics/results/`: se não mostrar nenhuma mudança, o resultado é idêntico ao do repositório. O `.gitattributes` mantém esses arquivos com final de linha LF, também no Windows.
+
+Os testes do script usam o `pytest` de `tests/requirements.txt`:
 
 ```bash
 python -m pytest tests/metrics -q
