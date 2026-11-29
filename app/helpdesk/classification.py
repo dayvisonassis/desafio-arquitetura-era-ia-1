@@ -10,8 +10,8 @@ CATEGORIES = {"delivery", "payment", "exchange_return", "product_defect", "other
 PRIORITIES = {"low", "medium", "high"}
 
 
-def classify(ticket: TicketInput, llm: LanguageModel) -> Classification:
-    text = llm.complete(CAPABILITY, "classify", ticket.text)
+def classify(ticket: TicketInput, language_model: LanguageModel) -> Classification:
+    text = language_model.complete(CAPABILITY, "classify", ticket.text)
     data = json.loads(text)
     if data.get("category") not in CATEGORIES or data.get("priority") not in PRIORITIES:
         raise HTTPException(status_code=502, detail="Classificação fora dos valores permitidos")
