@@ -201,6 +201,16 @@ Variáveis de ambiente opcionais:
 - `HELPDESK_URL`: endereço da borda (padrão `http://localhost:8000`).
 - `PROVIDER_URL`: endereço do provedor simulado, usado só para `POST /admin/reset` (padrão `http://localhost:8090`).
 
+### Testes de resiliência
+
+Exigem o compose no ar e as dependências de `tests/requirements.txt`. Na raiz do repositório:
+
+```bash
+python -m pytest tests/resilience -q
+```
+
+A suíte tem 25 testes. Cada um coloca um provider em modo de falha (`error_500`, `error_429`, `timeout`) por `POST /admin/failures`, faz chamadas pela borda e confere em `/admin/calls` quantas tentativas cada destino recebeu. Ao fim de cada teste, mesmo que ele falhe, o provider volta ao modo normal (`POST /admin/reset`). A execução leva cerca de 3 minutos e meio (medido: 3 min 16 s).
+
 ### Métrica de acoplamento
 
 O script mede o acoplamento entre os componentes de `app/helpdesk` e gera um CSV e um gráfico SVG (Main Sequence, abstração × instabilidade). Usa só a biblioteca padrão do Python, sem instalar nada. Como o script lê o código com o `ast` do próprio Python, use o Python 3.12+, a mesma versão da aplicação. Na raiz do repositório, para medir a versão atual:
@@ -226,3 +236,119 @@ Os testes do script usam o `pytest` de `tests/requirements.txt`:
 ```bash
 python -m pytest tests/metrics -q
 ```
+
+## Tabela de capacidades
+
+A aplicação só conhece os quatro nomes lógicos da primeira coluna. Os modelos físicos, as chaves dos providers, os timeouts e os retries moram em `gateway/config.yaml`. Cada capacidade é uma cadeia de destinos: primário, fallback técnico (o `large` equivalente do outro provider) e, quando a feature aceita uma resposta pior, o modelo fraco (`mini`).
+
+| Capacidade lógica | Feature | Modelo primário | Fallback técnico | Política com modelo fraco | Tentativas por destino |
+|---|---|---|---|---|---|
+| `helpdesk-classify` | F1 Classificar ticket | `openai/gpt-fake-large` | `anthropic/claude-fake-large` | usa `anthropic/claude-fake-mini` | até 2 |
+| `helpdesk-suggest` | F2 Sugerir resposta | `anthropic/claude-fake-large` | `openai/gpt-fake-large` | usa `openai/gpt-fake-mini` | até 2 |
+| `helpdesk-topics` | F3 Relatório de temas | `anthropic/claude-fake-large` | `openai/gpt-fake-large` | usa `openai/gpt-fake-mini` | até 2 |
+| `helpdesk-extract` | F4 Extrair dados do pedido | `openai/gpt-fake-large` | `anthropic/claude-fake-large` | não usa modelo fraco: falha de forma explícita | até 2 |
+
+Tentativas por destino, como aparecem em `/admin/calls`:
+
+- Erro HTTP `500` ou `503` do provider: 2 tentativas (a original e 1 retry, com backoff exponencial do gateway). Um `502` não é repetido.
+- Erro `429` do provider: 2 tentativas.
+- Timeout: 1 tentativa, sem retry. Os demais `4xx`: 1 tentativa.
+- Os retries existem só no gateway. O cliente da aplicação (`app/helpdesk/gateway.py`) usa `max_retries=0`, então os retries não se multiplicam.
+
+Exemplos medidos: com o primário em `error_500`, `/admin/calls` mostra 2 chamadas falhas no primário e 1 de sucesso no `large` do outro provider. Com os dois `large` em `error_500`, mostra 2 + 2 falhas e 1 sucesso no `mini` (na F4, 2 + 2 falhas e o erro).
+
+Timeout por tentativa (vale para cada destino da cadeia da capacidade):
+
+| Capacidade | Timeout por tentativa |
+|---|---|
+| `helpdesk-classify` e `helpdesk-extract` | 5 s |
+| `helpdesk-topics` | 15 s |
+| `helpdesk-suggest` | 25 s |
+
+O cliente da aplicação espera no máximo 28 s por chamada, abaixo dos 30 s da borda, para que o `504` da borda não apareça.
+
+## Tabela de fallback
+
+O que cada feature devolve pela borda (`localhost:8000`) quando não há `large` disponível, e quando nenhum modelo responde.
+
+| Feature | Sem nenhum `large` (os dois em falha) | Nada responde (cadeia inteira em falha) |
+|---|---|---|
+| F1 Classificar | `200` com a resposta do `anthropic/claude-fake-mini` | `503` `{"detail": "Classificação indisponível: nenhum modelo disponível no momento"}` |
+| F2 Sugerir resposta | `200` com a resposta do `openai/gpt-fake-mini` | `503` `{"detail": "Sugestão indisponível: nenhum modelo disponível no momento"}` |
+| F3 Relatório de temas | `200` com a resposta do `openai/gpt-fake-mini` em cada lote | `503` `{"detail": "Relatório indisponível: nenhum modelo disponível no momento"}` |
+| F4 Extrair dados | `503` `{"detail": "Extração indisponível: nenhum modelo com a precisão exigida está disponível"}` (sem modelo fraco) | o mesmo `503` |
+
+Outros casos:
+
+- Quando o gateway recusa a chave da própria aplicação (orçamento ou limite de requisições), a aplicação responde `429` `{"detail": "Limite de uso de IA da aplicação atingido"}`. Um `429` do provider não é isso: com a cadeia inteira em `error_429`, a resposta é `503` (sem modelo).
+- Outros erros `4xx` do gateway (por exemplo, uma chave inválida) continuam como na v1: `500`.
+- Limite conhecido, até a fase do streaming e do assíncrono: a F2 com o primário em `timeout` responde `503` em cerca de 28 s (medido: 28,03 s), porque os 25 s do primário mais cerca de 16 s no outro provider não cabem nos 28 s da aplicação. A F3 de um lote com o primário em `timeout` responde com sucesso em cerca de 25 s. A F1 com o primário em `timeout` responde em cerca de 6,5 s.
+
+## Troca de modelo
+
+Trocar o modelo físico de uma capacidade muda só a configuração do gateway. A aplicação não é reconstruída nem reiniciada.
+
+1. Em `gateway/config.yaml`, no bloco da capacidade (por exemplo, `model_name: helpdesk-classify`), troque o campo `model` (por exemplo, `openai/gpt-fake-large` por `openai/gpt-fake-mini`). Se o novo modelo for de outro provider, troque também `api_base` e `api_key` do bloco.
+2. Reinicie só o gateway e espere ele ficar saudável. A aplicação não faz retry, então uma chamada feita durante o reinício falha:
+
+```bash
+docker compose restart gateway
+docker compose ps gateway
+```
+
+Repita o `docker compose ps gateway` até a coluna `STATUS` mostrar `(healthy)`.
+
+3. Chame a feature pela borda e confira o modelo em `/admin/calls` (a chamada mais recente vem primeiro). O exemplo usa a F1:
+
+```bash
+curl -s -X POST localhost:8000/tickets/classification -H "Content-Type: application/json" -d '{"ticket_id": "TK-00042", "text": "Meu pedido atrasou e ninguem me avisou."}'
+curl -s "localhost:8090/admin/calls?last=1"
+```
+
+O campo `model` da chamada mostra o modelo novo. `docker compose ps app` mostra o mesmo tempo de vida de antes: a aplicação não foi tocada.
+
+## Roteiro de governança
+
+A chave da aplicação (`HELPDESK_GATEWAY_KEY`) tem orçamento de US$ 20 por 30 dias (o gateway alinha a janela ao dia 1 do mês, então a primeira janela pode ser parcial) e limite de 120 requisições por minuto. Quando um dos dois é atingido, a aplicação responde `429` `{"detail": "Limite de uso de IA da aplicação atingido"}` pela borda.
+
+Para demonstrar as recusas sem gastar o orçamento real, o serviço `gateway-keys` (executa a cada `docker compose up`, sem passo manual) cria duas chaves de demonstração, ambas restritas à capacidade `helpdesk-classify`:
+
+| Chave | Valor | Limite |
+|---|---|---|
+| `GOVERNANCE_BUDGET_KEY` | `sk-demo-budget-0001` | orçamento de US$ 0,0001: a primeira chamada é aceita e a seguinte é recusada |
+| `GOVERNANCE_RPM_KEY` | `sk-demo-rpm-0001` | 1 requisição por minuto |
+
+As recusas vêm do gateway, antes do provider. Por isso o total de `/admin/calls` não aumenta com elas. Os comandos chamam o gateway direto (`localhost:4000`), com as chaves de demonstração. Para contar as chamadas, o roteiro usa uma função:
+
+```bash
+contar() { curl -s "localhost:8090/admin/calls?last=5000" | python -c "import json,sys; print(len(json.load(sys.stdin)))"; }
+# repete o roteiro do zero: recria as chaves de demonstração com gasto zero e zera o registro do provider
+docker compose run --rm gateway-keys
+curl -s -X POST localhost:8090/admin/reset
+echo "chamadas no inicio: $(contar)"
+```
+
+Recusa por orçamento. A primeira chamada é aceita e consome o orçamento; a segunda é recusada:
+
+```bash
+BODY='{"model": "helpdesk-classify", "messages": [{"role": "user", "content": "TASK: classify\nMeu pedido atrasou."}]}'
+curl -s -o /dev/null -w "1a chamada: HTTP %{http_code}\n" localhost:4000/v1/chat/completions -H "Authorization: Bearer sk-demo-budget-0001" -H "Content-Type: application/json" -d "$BODY"
+echo "chamadas depois da 1a: $(contar)"
+curl -s -w "\n2a chamada: HTTP %{http_code}\n" localhost:4000/v1/chat/completions -H "Authorization: Bearer sk-demo-budget-0001" -H "Content-Type: application/json" -d "$BODY"
+echo "chamadas depois da recusa: $(contar)"
+```
+
+Esperado: a 1a chamada devolve `200` e o total passa de 0 para 1. A 2a devolve `429` com `error.type` `budget_exceeded`, e o total continua em 1.
+
+Recusa por limite de requisições. A chave permite 1 requisição por minuto. A janela do limite não é zerada ao recriar a chave: se a chave `sk-demo-rpm-0001` foi usada no último minuto, espere 1 minuto antes de começar.
+
+```bash
+curl -s -o /dev/null -w "1a chamada: HTTP %{http_code}\n" localhost:4000/v1/chat/completions -H "Authorization: Bearer sk-demo-rpm-0001" -H "Content-Type: application/json" -d "$BODY"
+echo "chamadas depois da 1a: $(contar)"
+curl -s -i localhost:4000/v1/chat/completions -H "Authorization: Bearer sk-demo-rpm-0001" -H "Content-Type: application/json" -d "$BODY" | grep -iE "^HTTP|retry-after|throttling_error"
+echo "chamadas depois da recusa: $(contar)"
+```
+
+Esperado: a 1a chamada devolve `200` e o total sobe em 1 (de 1 para 2, seguindo o bloco anterior). A 2a devolve `429` com `error.type` `throttling_error` e o header `retry-after: 60`, e o total não muda.
+
+O `429` pela borda, quando é a chave da aplicação que atinge o teto, tem o mesmo texto da tabela de fallback. As chaves de demonstração são recriadas a cada `docker compose up` (ou com `docker compose run --rm gateway-keys`), sempre com gasto zero.
