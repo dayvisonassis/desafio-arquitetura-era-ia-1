@@ -6,9 +6,13 @@ from . import classification, extraction, report, suggestion
 from .gateway import GatewayLanguageModel
 from .schemas import (Classification, OrderData, PeriodInput, ReplySuggestion, TicketInput,
                       TopicsReport)
+from .tickets import JsonlTicketSource
+
+TICKETS_FILE = "/data/tickets.jsonl"
 
 app = FastAPI(title="Helpdesk")
 language_model = GatewayLanguageModel(os.environ["HELPDESK_GATEWAY_URL"], os.environ["HELPDESK_GATEWAY_KEY"])
+ticket_source = JsonlTicketSource(TICKETS_FILE)
 
 
 @app.get("/health")
@@ -33,4 +37,4 @@ def extract_order_data(ticket: TicketInput) -> OrderData:
 
 @app.post("/reports/topics")
 def topics_report(period: PeriodInput) -> TopicsReport:
-    return report.topics(period)
+    return report.topics(period, language_model, ticket_source)
