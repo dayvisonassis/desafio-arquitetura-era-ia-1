@@ -185,4 +185,17 @@ docker compose up -d --build --wait
 curl -s localhost:8000/health
 ```
 
-_Testes de caracterização e script de métrica: a preencher nas próximas etapas._
+### Testes de caracterização
+
+Exigem Python 3.11+ e o compose no ar (passo acima). Na raiz do repositório:
+
+```bash
+pip install -r tests/requirements.txt && pytest tests/characterization -q
+```
+
+Variáveis de ambiente opcionais:
+
+- `HELPDESK_URL`: endereço da borda (padrão `http://localhost:8000`).
+- `PROVIDER_URL`: endereço do provedor simulado, usado só para `POST /admin/reset` (padrão `http://localhost:8090`).
+
+_Script de métrica: a preencher na próxima etapa._
