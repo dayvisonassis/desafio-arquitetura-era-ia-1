@@ -69,8 +69,6 @@ services:
   app:
     build: ./app
     environment:
-      FAKE_OPENAI_KEY: ${FAKE_OPENAI_KEY}
-      FAKE_ANTHROPIC_KEY: ${FAKE_ANTHROPIC_KEY}
       HELPDESK_GATEWAY_URL: http://gateway:4000/v1
       HELPDESK_GATEWAY_KEY: ${HELPDESK_GATEWAY_KEY}
     volumes:
@@ -81,7 +79,5 @@ services:
       timeout: 3s
       retries: 20
     depends_on:
-      provider-fake:
-        condition: service_healthy
       gateway-keys:
         condition: service_completed_successfully
