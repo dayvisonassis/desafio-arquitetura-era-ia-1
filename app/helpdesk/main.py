@@ -1,18 +1,34 @@
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from . import classification, extraction, report, suggestion
 from .gateway import GatewayLanguageModel
+from .ports import USAGE_LIMIT, LanguageModelUnavailable
 from .schemas import (Classification, OrderData, PeriodInput, ReplySuggestion, TicketInput,
                       TopicsReport)
 from .tickets import JsonlTicketSource
 
 TICKETS_FILE = "/data/tickets.jsonl"
+USAGE_LIMIT_DETAIL = "Limite de uso de IA da aplicação atingido"
+NO_MODEL_DETAILS = {
+    classification.CAPABILITY: "Classificação indisponível: nenhum modelo disponível no momento",
+    suggestion.CAPABILITY: "Sugestão indisponível: nenhum modelo disponível no momento",
+    report.CAPABILITY: "Relatório indisponível: nenhum modelo disponível no momento",
+    extraction.CAPABILITY: "Extração indisponível: nenhum modelo com a precisão exigida está disponível",
+}
 
 app = FastAPI(title="Helpdesk")
 language_model = GatewayLanguageModel(os.environ["HELPDESK_GATEWAY_URL"], os.environ["HELPDESK_GATEWAY_KEY"])
 ticket_source = JsonlTicketSource(TICKETS_FILE)
+
+
+@app.exception_handler(LanguageModelUnavailable)
+def language_model_unavailable(request: Request, error: LanguageModelUnavailable) -> JSONResponse:
+    if error.reason == USAGE_LIMIT:
+        return JSONResponse(status_code=429, content={"detail": USAGE_LIMIT_DETAIL})
+    return JSONResponse(status_code=503, content={"detail": NO_MODEL_DETAILS[error.capability]})
 
 
 @app.get("/health")
