@@ -173,9 +173,19 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    from chart import render_svg
+
+    rows = measure(src)
     out = RESULTS_DIR / f"{args.name}.csv"
-    write_csv(measure(src), out)
+    write_csv(rows, out)
+    svg = RESULTS_DIR / f"{args.name}.svg"
+    svg.write_text(
+        render_svg(rows, f"Main Sequence: {args.name}"),
+        encoding="utf-8",
+        newline="\n",
+    )
     print(out)
+    print(svg)
     return 0
 
 
