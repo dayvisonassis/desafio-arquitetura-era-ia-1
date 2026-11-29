@@ -6,7 +6,7 @@ dependência é um import (relativo ou absoluto) que resolve para outro
 componente; bibliotecas externas e da biblioteca padrão não contam.
 
 Uso: python metrics/coupling.py <src> <name>
-Grava metrics/results/<name>.csv (pasta relativa a este script).
+Grava metrics/results/<name>.csv e <name>.svg (pasta relativa a este script).
 """
 
 import argparse

@@ -208,13 +208,18 @@ def test_csv_header_order_format_and_rounding(make_pkg, tmp_path):
 def test_cli_writes_results_next_to_script(make_pkg, tmp_path, monkeypatch):
     pkg = make_pkg({"a.py": ""})
     monkeypatch.chdir(tmp_path)
-    expected = REPO_ROOT / "metrics" / "results" / "teste-cli.csv"
+    results = REPO_ROOT / "metrics" / "results"
+    existed = results.exists()
+    expected = results / "teste-cli.csv"
     try:
         assert main([str(pkg), "teste-cli"]) == 0
         assert expected.is_file()
         assert not (tmp_path / "metrics").exists()
     finally:
         expected.unlink(missing_ok=True)
+        (results / "teste-cli.svg").unlink(missing_ok=True)
+        if not existed and results.is_dir() and not any(results.iterdir()):
+            results.rmdir()
 
 
 def test_cli_rejects_missing_source(tmp_path):
