@@ -161,15 +161,24 @@ def _ms_box(x: float, y: float) -> Box:
     return min(xs), min(ys), max(xs), max(ys)
 
 
+MS_OFFSET = (6, -8)  # (dx, dy) do texto em relação ao ponto da linha
+
+
 def _ms_anchor(circles) -> tuple[float, float]:
-    """Primeira posição sobre a linha cujo texto não toca nenhum círculo."""
+    """Primeira posição sobre a linha cujo texto não toca nenhum círculo.
+
+    Se todas as posições candidatas tocam algum círculo, recua em silêncio para
+    I = 1/2 (o meio da linha): o texto pode então cobrir um ponto, mas o
+    gráfico sempre traz o nome da Main Sequence.
+    """
+    dx, dy = MS_OFFSET
     for i in MS_POSITIONS:
         px, py = plot_xy(i, 1 - i)
-        x, y = px + 6, py - 8
+        x, y = px + dx, py + dy
         if not _hits_circle(_ms_box(x, y), circles, RADIUS + CIRCLE_GAP):
             return x, y
     px, py = plot_xy(0.5, 0.5)
-    return px + 6, py - 8
+    return px + dx, py + dy
 
 
 def _candidate_baselines(cy: float):
