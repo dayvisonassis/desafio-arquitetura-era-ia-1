@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from datetime import date
 from typing import Protocol
 
@@ -16,6 +17,8 @@ class LanguageModelUnavailable(Exception):
 
 class LanguageModel(Protocol):
     def complete(self, capability: str, task: str, content: str) -> str: ...
+
+    def stream(self, capability: str, task: str, content: str) -> Iterator[str]: ...
 
 
 class TicketSource(Protocol):

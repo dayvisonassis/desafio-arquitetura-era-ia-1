@@ -25,10 +25,6 @@ def classify(edge):
     return edge.post("/tickets/classification", json=TICKET)
 
 
-def suggest(edge):
-    return edge.post("/tickets/reply-suggestion", json=TICKET)
-
-
 def topics(edge):
     return edge.post("/reports/topics", json=ONE_DAY)
 
@@ -44,7 +40,7 @@ def test_primary_500_still_answers(provider, edge):
     assert response.json() == CLASSIFICATION_BODY
 
 
-def test_no_large_follows_fallback_table(provider, edge):
+def test_no_large_follows_fallback_table(provider, edge, read_stream):
     provider.fail("openai", "gpt-fake-large", "error_500")
     provider.fail("anthropic", "claude-fake-large", "error_500")
 
@@ -52,9 +48,10 @@ def test_no_large_follows_fallback_table(provider, edge):
     assert f1.status_code == 200
     assert f1.json() == CLASSIFICATION_BODY
 
-    f2 = suggest(edge)
+    f2 = read_stream("/tickets/reply-suggestion", TICKET)
     assert f2.status_code == 200
-    assert f2.json()["suggestion"].strip()
+    assert f2.text.strip()
+    assert f2.names()[-1] == "end"
 
     f3 = topics(edge)
     assert f3.status_code == 200
@@ -66,13 +63,16 @@ def test_no_large_follows_fallback_table(provider, edge):
     assert f4.json() == {"detail": DETAIL_F4}
 
 
-def test_nothing_available_is_503(provider, edge):
+def test_nothing_available_is_503(provider, edge, read_stream):
     provider.fail("openai", None, "error_500")
     provider.fail("anthropic", None, "error_500")
-    for call, detail in ((classify, DETAIL_F1), (suggest, DETAIL_F2), (topics, DETAIL_F3), (extract, DETAIL_F4)):
+    for call, detail in ((classify, DETAIL_F1), (topics, DETAIL_F3), (extract, DETAIL_F4)):
         response = call(edge)
         assert response.status_code == 503
         assert response.json() == {"detail": detail}
+    f2 = read_stream("/tickets/reply-suggestion", TICKET)  # falha antes do primeiro trecho: JSON, não stream
+    assert f2.status_code == 503
+    assert f2.json == {"detail": DETAIL_F2}
 
 
 def test_provider_429_is_not_usage_limit(provider, edge):

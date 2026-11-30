@@ -1,9 +1,10 @@
+from collections.abc import Iterator
+
 from .ports import LanguageModel
-from .schemas import ReplySuggestion, TicketInput
+from .schemas import TicketInput
 
 CAPABILITY = "helpdesk-suggest"
 
 
-def suggest(ticket: TicketInput, language_model: LanguageModel) -> ReplySuggestion:
-    text = language_model.complete(CAPABILITY, "suggest", ticket.text)
-    return ReplySuggestion(ticket_id=ticket.ticket_id, suggestion=text)
+def suggest(ticket: TicketInput, language_model: LanguageModel) -> Iterator[str]:
+    yield from language_model.stream(CAPABILITY, "suggest", ticket.text)

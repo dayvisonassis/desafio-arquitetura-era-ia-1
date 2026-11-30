@@ -38,13 +38,15 @@ model_list:
       input_cost_per_token: 0.0000008
       output_cost_per_token: 0.000004
 
-  # ---------- helpdesk-suggest (F2): timeout 25 s ----------
+  # ---------- helpdesk-suggest (F2): timeout 25 s (chamada sem streaming); stream_timeout 5 s ----------
+  # `stream_timeout` é o tempo máximo sem receber nada, até o primeiro trecho e entre trechos.
   - model_name: helpdesk-suggest
     litellm_params:
       model: anthropic/claude-fake-large
       api_base: http://provider-fake:8090/anthropic
       api_key: os.environ/FAKE_ANTHROPIC_KEY
       timeout: 25
+      stream_timeout: 5
       input_cost_per_token: 0.000003
       output_cost_per_token: 0.000015
   - model_name: helpdesk-suggest-alt
@@ -53,6 +55,7 @@ model_list:
       api_base: http://provider-fake:8090/openai/v1
       api_key: os.environ/FAKE_OPENAI_KEY
       timeout: 25
+      stream_timeout: 5
       input_cost_per_token: 0.0000025
       output_cost_per_token: 0.00001
   - model_name: helpdesk-suggest-weak
@@ -61,6 +64,7 @@ model_list:
       api_base: http://provider-fake:8090/openai/v1
       api_key: os.environ/FAKE_OPENAI_KEY
       timeout: 25
+      stream_timeout: 5
       input_cost_per_token: 0.00000015
       output_cost_per_token: 0.0000006
 
