@@ -363,7 +363,7 @@ curl -sN -X POST localhost:8000/tickets/reply-suggestion -H "Content-Type: appli
   | python3 -c 'import sys, time; next(l for l in sys.stdin if l.strip()); print(f"primeira linha em {time.time() - float(sys.argv[1]):.2f} s")' "$START"
 ```
 
-O primeiro trecho aparece em cerca de 1,1 s (medido na máquina em que medimos), bem antes da metade do tempo total. A rota devolve o `200` e os headers na hora, antes de o modelo gerar qualquer texto, com `X-Accel-Buffering: no` para a borda repassar cada trecho sem acumular. Na máquina em que medimos, um antivírus que inspeciona HTTP no computador (o Web Anti-Virus do Kaspersky, que monitora a porta 8000) segura cerca de 1 s da resposta. Essa espera acontece enquanto o modelo gera, e o primeiro trecho continua abaixo de 1,5 s: cerca de 1,1 s com o antivírus e cerca de 0,85 s sem ele (a mesma borda numa porta que ele não inspeciona).
+O primeiro trecho aparece em cerca de 1,1 s, bem antes da metade do tempo total. A rota devolve o `200` e os headers na hora, antes de o modelo gerar qualquer texto, com `X-Accel-Buffering: no` para a borda repassar cada trecho sem acumular. Na máquina em que medimos, um antivírus que inspeciona HTTP no computador (o Web Anti-Virus do Kaspersky, que monitora a porta 8000) segura cerca de 1 s da resposta. Essa espera acontece enquanto o modelo gera, e o primeiro trecho continua abaixo de 1,5 s: cerca de 1,1 s com o antivírus e cerca de 0,85 s sem ele (a mesma borda numa porta que ele não inspeciona).
 
 Falhas de modelo viram um evento `error`, e o stream termina logo depois do evento. O `200` já foi enviado, então não há outro status para devolver:
 
