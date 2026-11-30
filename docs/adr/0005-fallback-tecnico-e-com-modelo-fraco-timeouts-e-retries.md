@@ -54,7 +54,7 @@ O primário da F1 e da F4 é da OpenAI, o da F2 e da F3 é da Anthropic: o fallb
 
 **O valor que mudou: o timeout da F1, de 5 s para 4,5 s por tentativa.** A escolha inicial foi 5 s. A conta que o requisito pede: com a F1 inteira em `timeout` (os dois providers), a cadeia tem 3 destinos e cada um gasta uma tentativa inteira, sem retry em timeout. Com 5 s, só a espera das três tentativas já soma 15 s, e com o tempo de rede e de processamento a resposta passa de 15 s, o limite do requisito. Com 4,5 s a espera soma 13,5 s, e o medido pela borda foi 13,63 s (`503`). O custo da troca: uma classificação saudável que leve mais de 4,5 s é cortada e refeita no outro provider; a classificação normal leva cerca de 1,1 s, então a margem é de 4 vezes.
 
-**O custo do `error_429`.** Um `429` do provider é repetido (1 retry), e o LiteLLM espera mais uma vez depois da última tentativa antes de passar ao destino seguinte: cada destino em `429` custa cerca de 4 a 5,5 s. A F1 com os dois providers em `429` leva cerca de 14 s até o `503` (13,9 a 15,1 s medidos, 14,18 s abaixo; em algumas rodadas passa de 15 s), no limite de 15 s, mas o requisito de 15 s é para `timeout`, e o `503` vem bem abaixo dos 28 s do cliente e dos 30 s da borda: nenhuma feature termina em `504`. A cadeia em `429` faz 2 tentativas por destino (6 na F1), sem multiplicação.
+**O custo do `error_429`.** Um `429` do provider é repetido (1 retry), e o LiteLLM espera mais uma vez depois da última tentativa antes de passar ao destino seguinte: cada destino em `429` custa cerca de 4 a 5,5 s. A F1 com os dois providers em `429` leva cerca de 14 s até o `503` (13,7 a 15,1 s medidos, 14,18 s abaixo; em algumas rodadas passa de 15 s), no limite de 15 s, mas o requisito de 15 s é para `timeout`, e o `503` vem bem abaixo dos 28 s do cliente e dos 30 s da borda: nenhuma feature termina em `504`. A cadeia em `429` faz 2 tentativas por destino (6 na F1), sem multiplicação.
 
 ### Modelo fraco, feature por feature
 
@@ -229,7 +229,7 @@ calls 8
 reset
 ```
 
-Observado: `503` com a mesma mensagem de falta de modelo em 14,18 s (outra rodada deu 15,05 s: o tempo varia de 14 a 15 s); `/admin/calls` mostra 6 chamadas `429` (2 em cada destino: `gpt-fake-large`, `claude-fake-large`, `claude-fake-mini`), cerca de 4,7 s por destino.
+Observado: `503` com a mesma mensagem de falta de modelo em 14,18 s (outra rodada deu 15,05 s: o tempo varia de 13,7 a 15,1 s; algumas rodadas passam de 15 s, e o requisito de 15 s é para `timeout`); `/admin/calls` mostra 6 chamadas `429` (2 em cada destino: `gpt-fake-large`, `claude-fake-large`, `claude-fake-mini`), cerca de 4,7 s por destino.
 
 **F2 com os dois `large` lentos: a cadeia encadeada chega ao `mini`.**
 

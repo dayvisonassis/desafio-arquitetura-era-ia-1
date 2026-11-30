@@ -107,7 +107,7 @@ echo "chamadas depois da recusa: $(contar)"
 
 Observado: `chamadas no inicio: 0`; na recusa por orçamento, a 1a chamada devolve `200` (total 1) e a 2a devolve `429` com `"type":"budget_exceeded"` e `Current cost: 0.00013249999999998896, Max budget: 0.0001` (total continua 1); na recusa por limite, a 1a chamada devolve `200` (total 2) e a 2a devolve `HTTP/1.1 429 Too Many Requests` com `retry-after: 60` e `"message":"Rate limit exceeded for api_key: ... Limit type: requests. Current limit: 1, Remaining: 0 ..."`, `"type":"throttling_error"` (total continua 2). A janela do limite não é zerada ao recriar a chave: se a chave `sk-demo-rpm-0001` foi usada no último minuto, espere 1 minuto antes do bloco.
 
-**O que cada feature devolve quando a chave da aplicação é recusada.** O bloco primeiro faz uma chamada da F1 (para a chave ter gasto: o LiteLLM recusa quando o gasto alcança o teto, e numa chave nova o gasto é zero), depois baixa o teto da chave da aplicação para US$ 0,0001, chama as quatro features pela borda e restaura a chave com o `gateway-keys` no fim do mesmo bloco:
+**O que cada feature devolve quando a chave da aplicação é recusada.** O bloco primeiro faz uma chamada da F1 (para a chave ter gasto: o LiteLLM recusa quando o gasto alcança o teto, e numa chave nova o gasto é zero), depois baixa o teto da chave da aplicação para US$ 0,0001, chama as quatro features pela borda e restaura a chave com o `gateway-keys` no fim do mesmo bloco. Por raciocínio (o bloco não imprime isso), ele vale também numa chave nova, com gasto zero: o provider conta `ceil(caracteres / 4)` sobre `TASK: classify` e o texto do ticket (77 caracteres, 20 tokens de entrada) e a saída tem 11 tokens, o que custa cerca de US$ 0,00016 nos preços do `gpt-fake-large`, acima do teto de US$ 0,0001:
 
 ```bash
 H='Content-Type: application/json'
@@ -129,7 +129,7 @@ curl -s -X POST localhost:8000/tickets/classification -H "$H" -d "$TICKET" -w '\
 curl -s -X POST localhost:8090/admin/reset -o /dev/null
 ```
 
-Observado: `update: HTTP 200`; F1 e F4 devolvem `{"detail":"Limite de uso de IA da aplicação atingido"}` com `HTTP 429`; a F2 devolve `HTTP/1.1 200 OK`, `Content-Type: text/event-stream` e só `event: error` com `data: {"ticket_id": "TK-00042", "message": "Limite de uso de IA da aplicação atingido"}`; a F3 aceita o pedido e o status devolve `{"state":"failed","reason":"Limite de uso de IA da aplicação atingido"}` com `HTTP 200`; `chamadas no provider: 0`; a chamada de preparação da F1 gasta cerca de US$ 0,00012 (4 tokens de entrada e 11 de saída nos preços do `gpt-fake-large`), acima do teto de US$ 0,0001, então o bloco vale também numa chave nova, com gasto zero; depois do `gateway-keys` (`Chave da aplicação já existia: limites atualizados, gasto preservado.`), a F1 volta a `HTTP 200`.
+Observado: `update: HTTP 200`; F1 e F4 devolvem `{"detail":"Limite de uso de IA da aplicação atingido"}` com `HTTP 429`; a F2 devolve `HTTP/1.1 200 OK`, `Content-Type: text/event-stream` e só `event: error` com `data: {"ticket_id": "TK-00042", "message": "Limite de uso de IA da aplicação atingido"}`; a F3 aceita o pedido e o status devolve `{"state":"failed","reason":"Limite de uso de IA da aplicação atingido"}` com `HTTP 200`; `chamadas no provider: 0`; depois do `gateway-keys` (`Chave da aplicação já existia: limites atualizados, gasto preservado.`), a F1 volta a `HTTP 200`.
 
 **Um `429` do provider não é recusa da chave.** Com os dois providers em `error_429`, a F1 devolve `503`, não `429`:
 
