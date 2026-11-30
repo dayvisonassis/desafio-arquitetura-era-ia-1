@@ -70,9 +70,11 @@ def test_nothing_available_is_503(provider, edge, read_stream):
         response = call(edge)
         assert response.status_code == 503
         assert response.json() == {"detail": detail}
-    f2 = read_stream("/tickets/reply-suggestion", TICKET)  # falha antes do primeiro trecho: JSON, não stream
-    assert f2.status_code == 503
-    assert f2.json == {"detail": DETAIL_F2}
+    f2 = read_stream("/tickets/reply-suggestion", TICKET)  # falha antes do primeiro trecho: só o event: error
+    assert f2.status_code == 200
+    assert f2.chunks == []
+    assert f2.names() == ["error"]
+    assert f2.events[0][1] == {"ticket_id": "TK-00042", "message": DETAIL_F2}
 
 
 def test_provider_429_is_not_usage_limit(provider, edge):

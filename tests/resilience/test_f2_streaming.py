@@ -59,23 +59,26 @@ def test_f2_both_large_hung_uses_mini(provider, read_stream):
     assert result.first_chunk_at < 15
 
 
-def test_f2_both_large_slow_is_503(provider, read_stream):
+def test_f2_both_large_slow_is_error_event(provider, read_stream):
     # Limite conhecido: com os dois `large` lentos o gateway falha antes de chegar ao `mini`.
     provider.fail("anthropic", "claude-fake-large", "slow")
     provider.fail("openai", "gpt-fake-large", "slow")
     result = read_stream(PATH, TICKET)
-    assert result.status_code == 503
-    assert result.json == {"detail": DETAIL_F2}
+    assert result.status_code == 200
+    assert result.chunks == []
+    assert result.names() == ["error"]
+    assert result.events[0][1] == {"ticket_id": "TK-00042", "message": DETAIL_F2}
     assert result.total < 30
 
 
-def test_f2_everything_hung_is_503_json(provider, read_stream):
+def test_f2_everything_hung_is_error_event(provider, read_stream):
     provider.fail("anthropic", None, "timeout")
     provider.fail("openai", None, "timeout")
     result = read_stream(PATH, TICKET)
-    assert result.status_code == 503
-    assert result.events == []
-    assert result.json == {"detail": DETAIL_F2}
+    assert result.status_code == 200  # nunca 504 da borda
+    assert result.chunks == []
+    assert result.names() == ["error"]
+    assert result.events[0][1] == {"ticket_id": "TK-00042", "message": DETAIL_F2}
     assert result.total < 30
 
 
@@ -139,7 +142,7 @@ def test_f2_unexpected_failure_becomes_error_event():
 
 
 USAGE_LIMIT_PROBE = """
-import json
+import asyncio, json
 from helpdesk import main
 from helpdesk.ports import USAGE_LIMIT, LanguageModelUnavailable
 from helpdesk.schemas import TicketInput
@@ -151,19 +154,55 @@ class Refused:
         yield ""
 
 
-main.language_model = Refused()
-try:
-    main.suggest_reply(TicketInput(ticket_id="TK-00042", text="x"))
-    print(json.dumps({"status": 200}))
-except LanguageModelUnavailable as error:
-    response = main.language_model_unavailable(None, error)
-    print(json.dumps({"status": response.status_code, "body": json.loads(response.body)}))
+async def run():
+    main.language_model = Refused()
+    response = main.suggest_reply(TicketInput(ticket_id="TK-00042", text="x"))
+    parts = [part.decode() if isinstance(part, bytes) else part async for part in response.body_iterator]
+    print(json.dumps({"status": response.status_code, "parts": parts}))
+
+
+asyncio.run(run())
 """
 
 
-def test_f2_usage_limit_before_stream_is_429():
+def test_f2_usage_limit_is_error_event_only():
     outcome = run_in_container(USAGE_LIMIT_PROBE)
-    assert outcome == {"status": 429, "body": {"detail": USAGE_LIMIT_DETAIL}}
+    assert outcome["status"] == 200
+    assert len(outcome["parts"]) == 1
+    lines = outcome["parts"][0].strip().splitlines()
+    assert lines[0] == "event: error"
+    assert json.loads(lines[1].removeprefix("data: ")) == {"ticket_id": "TK-00042", "message": USAGE_LIMIT_DETAIL}
+
+
+SLOW_FIRST_CHUNK_PROBE = """
+import asyncio, json, time
+from helpdesk import main
+from helpdesk.schemas import TicketInput
+
+
+class SlowStart:
+    def stream(self, capability, task, content):
+        time.sleep(2)
+        yield "Ola"
+
+
+async def run():
+    main.language_model = SlowStart()
+    started = time.monotonic()
+    response = main.suggest_reply(TicketInput(ticket_id="TK-00042", text="x"))
+    returned_in = time.monotonic() - started
+    first = await response.body_iterator.__anext__()
+    print(json.dumps({"returned_in": returned_in, "first": first.decode() if isinstance(first, bytes) else first}))
+
+
+asyncio.run(run())
+"""
+
+
+def test_f2_response_returns_before_first_chunk():
+    outcome = run_in_container(SLOW_FIRST_CHUNK_PROBE)
+    assert outcome["returned_in"] < 0.5
+    assert outcome["first"] == 'data: {"chunk": "Ola"}\n\n'
 
 
 def test_closed_stream_does_not_block_server(provider, edge):

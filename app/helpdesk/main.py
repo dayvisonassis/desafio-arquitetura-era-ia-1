@@ -54,35 +54,43 @@ def _end_event(ticket_id: str) -> str:
     return f"event: end\ndata: {json.dumps({'ticket_id': ticket_id}, ensure_ascii=False)}\n\n"
 
 
-def _error_event(ticket_id: str) -> str:
-    data = {"ticket_id": ticket_id, "message": STREAM_ERROR_MESSAGE}
+def _error_event(ticket_id: str, message: str) -> str:
+    data = {"ticket_id": ticket_id, "message": message}
     return f"event: error\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-def _suggestion_events(ticket_id: str, first: str | None, rest: Iterator[str]) -> Iterator[str]:
-    """Enquadra os trechos em SSE. O 200 já foi enviado: falha aqui vira `event: error`, e o stream termina."""
+def _suggestion_events(ticket_id: str, chunks: Iterator[str]) -> Iterator[str]:
+    """Enquadra os trechos em SSE. O 200 sai antes do primeiro trecho: toda falha vira `event: error`, e o stream termina.
+
+    Antes do primeiro trecho a mensagem diz o motivo (sem modelo ou limite de uso); depois dele, ou numa exceção
+    inesperada, é a mensagem genérica de geração interrompida.
+    """
+    started = False
     try:
-        if first is not None:
-            yield _chunk_event(first)
-            for text in rest:
-                yield _chunk_event(text)
-    except LanguageModelUnavailable:
-        yield _error_event(ticket_id)
+        for text in chunks:
+            started = True
+            yield _chunk_event(text)
+    except LanguageModelUnavailable as error:
+        if started:
+            message = STREAM_ERROR_MESSAGE
+        elif error.reason == USAGE_LIMIT:
+            message = USAGE_LIMIT_DETAIL
+        else:
+            message = NO_MODEL_DETAILS[suggestion.CAPABILITY]
+        yield _error_event(ticket_id, message)
         return
     except Exception:
         logger.exception("Falha inesperada no stream da sugestão de resposta do ticket %s", ticket_id)
-        yield _error_event(ticket_id)
+        yield _error_event(ticket_id, STREAM_ERROR_MESSAGE)
         return
     yield _end_event(ticket_id)
 
 
 @app.post("/tickets/reply-suggestion")
 def suggest_reply(ticket: TicketInput) -> StreamingResponse:
-    chunks = suggestion.suggest(ticket, language_model)
-    # O primeiro trecho é puxado antes de abrir o stream: falha até aqui ainda vira a resposta JSON de erro (503/429).
-    first = next(chunks, None)
+    # Devolve o 200 sem esperar o primeiro trecho: a espera pelo modelo acontece já dentro do stream.
     return StreamingResponse(
-        _suggestion_events(ticket.ticket_id, first, chunks),
+        _suggestion_events(ticket.ticket_id, suggestion.suggest(ticket, language_model)),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
