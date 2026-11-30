@@ -194,7 +194,9 @@ Exigem Python 3.11+ e o compose no ar (passo acima). Recomendamos rodar dentro d
 python -m pip install -r tests/requirements.txt && python -m pytest tests/characterization -q
 ```
 
-A suíte começa chamando `POST /admin/reset` no provedor. Isso volta os modos de falha ao normal e apaga o registro de `/admin/calls`. A execução leva cerca de 1 minuto.
+A suíte começa chamando `POST /admin/reset` no provedor. Isso volta os modos de falha ao normal e apaga o registro de `/admin/calls`. A execução leva cerca de 1 minuto (23 testes).
+
+Na `main`, a suíte segue o contrato novo da F2 (stream SSE) e da F3 (assíncrona). A versão congelada, a do comportamento síncrono da aplicação recebida, vive nas tags `v1-coupled` e `v2-decoupled`, e `git diff v1-coupled v2-decoupled -- tests/characterization/` não mostra diferença. Os testes de F1, F4 e `/health` são os mesmos nas três versões.
 
 Variáveis de ambiente opcionais:
 
@@ -206,10 +208,26 @@ Variáveis de ambiente opcionais:
 Exigem o compose no ar e as dependências de `tests/requirements.txt`. Na raiz do repositório:
 
 ```bash
-python -m pytest tests/resilience -q
+python -m pytest tests/resilience -q -m "not slow"
 ```
 
-A suíte tem 26 testes. Os testes da cadeia e da governança chamam o gateway direto, em `localhost:4000`; os testes de borda chamam a aplicação por `localhost:8000`. A maioria coloca um provider em modo de falha (`error_500`, `error_429`, `timeout`) por `POST /admin/failures`, e alguns não definem nenhum modo de falha. Onde o teste confere tentativas, o que cada destino recebeu vem de `/admin/calls`. Ao fim de cada teste, mesmo que ele falhe, o provider volta ao modo normal (`POST /admin/reset`). Precisa da CLI `docker` no PATH (um teste executa um comando no contêiner `app`) e da porta 4000 publicada. A execução leva cerca de 3 minutos e meio (medido: 3 min 34 s).
+A rodada rápida tem 50 testes e leva cerca de 10 minutos (medido: 9 min 50 s). Ela está em cinco arquivos:
+
+| Arquivo | O que cobre | Duração medida |
+|---|---|---|
+| `test_gateway_chain.py` | a cadeia de destinos no gateway, chamado direto em `localhost:4000` | ~104 s |
+| `test_governance.py` | orçamento e limite de requisições das chaves | ~1,5 s |
+| `test_edge_fallback.py` | a tabela de fallback pela borda (tentativas, `503`/`429`, tempos com provider travado e limite de uso) | ~117 s |
+| `test_f2_streaming.py` | F2 em stream: primeiro trecho, eventos `end` e `error`, falha no meio, antes do primeiro trecho e limite de uso | ~106 s |
+| `test_f3_async.py` | F3 assíncrona: `202`, status, `303`, `404`, falha com motivo, fila e um relatório por vez | ~236 s |
+
+O teste do mês inteiro (`test_zz_month_report.py`: 5000 tickets, 34 chamadas `topics` por `/admin/calls`) leva cerca de 5,6 min e está marcado `slow`. `-m "not slow"` o pula; `-m slow` roda só ele; sem `-m`, a suíte inteira passa de 15 minutos:
+
+```bash
+python -m pytest tests/resilience -q -m slow
+```
+
+Os testes da cadeia e da governança chamam o gateway direto, em `localhost:4000`; os de borda chamam a aplicação por `localhost:8000`. A maioria coloca um provider em modo de falha (`error_500`, `error_429`, `timeout`, `slow`, `midstream_error`) por `POST /admin/failures`, e alguns não definem nenhum modo de falha. Onde o teste confere tentativas, o que cada destino recebeu vem de `/admin/calls`. Ao fim de cada teste, mesmo que ele falhe, o provider volta ao modo normal (`POST /admin/reset`), e nenhum teste deixa relatório em andamento. Precisa da CLI `docker` no PATH (um teste executa um comando no contêiner `app`) e da porta 4000 publicada.
 
 ### Métrica de acoplamento
 
@@ -243,10 +261,10 @@ A aplicação só conhece os quatro nomes lógicos da primeira coluna. Os modelo
 
 | Capacidade lógica | Feature | Modelo primário | Fallback técnico | Política com modelo fraco | Tentativas por destino |
 |---|---|---|---|---|---|
-| `helpdesk-classify` | F1 Classificar ticket | `openai/gpt-fake-large` | `anthropic/claude-fake-large` | usa `anthropic/claude-fake-mini` | até 2 |
-| `helpdesk-suggest` | F2 Sugerir resposta | `anthropic/claude-fake-large` | `openai/gpt-fake-large` | usa `openai/gpt-fake-mini` | até 2 |
-| `helpdesk-topics` | F3 Relatório de temas | `anthropic/claude-fake-large` | `openai/gpt-fake-large` | usa `openai/gpt-fake-mini` | até 2 |
-| `helpdesk-extract` | F4 Extrair dados do pedido | `openai/gpt-fake-large` | `anthropic/claude-fake-large` | não usa modelo fraco: falha de forma explícita | até 2 |
+| `helpdesk-classify` | F1 Classificar ticket | `openai/gpt-fake-large` | `anthropic/claude-fake-large` | usa `anthropic/claude-fake-mini` | até 2 em cada destino |
+| `helpdesk-suggest` | F2 Sugerir resposta | `anthropic/claude-fake-large` | `openai/gpt-fake-large` | usa `openai/gpt-fake-mini` | até 2 em cada destino |
+| `helpdesk-topics` | F3 Relatório de temas | `anthropic/claude-fake-large` | `openai/gpt-fake-large` | usa `openai/gpt-fake-mini` | até 2 em cada destino |
+| `helpdesk-extract` | F4 Extrair dados do pedido | `openai/gpt-fake-large` | `anthropic/claude-fake-large` | não usa modelo fraco: falha de forma explícita | até 2 em cada destino |
 
 Tentativas por destino, como aparecem em `/admin/calls`:
 
@@ -265,9 +283,9 @@ Timeout por tentativa (vale para cada destino da cadeia da capacidade):
 | `helpdesk-classify` | 4,5 s (três destinos em timeout somam 13,5 s: a F1 responde em menos de 15 s) |
 | `helpdesk-extract` | 5 s |
 | `helpdesk-topics` | 15 s |
-| `helpdesk-suggest` | 25 s |
+| `helpdesk-suggest` | 25 s por chamada sem streaming; 5 s sem receber nada no streaming (`stream_timeout`), que é o que a F2 usa |
 
-O cliente da aplicação espera no máximo 28 s por chamada, abaixo dos 30 s da borda. Nas features com uma única chamada ao modelo, isso evita o `504` da borda. A F3 faz uma chamada por lote, em sequência, e a soma passa de 30 s se o primário estiver em `timeout` e houver dois lotes (ver "Tabela de fallback").
+O cliente da aplicação espera no máximo 28 s por chamada, abaixo dos 30 s da borda, exceto na F3 (`helpdesk-topics`), que espera 50 s. A F3 roda fora da conexão da borda (é assíncrona), e os 50 s cobrem a cadeia de três destinos de 15 s (45 s). Na F2 em streaming, o `stream_timeout` de 5 s por destino limita a espera até o primeiro trecho e entre trechos: com o primário travado, o primeiro trecho vem do outro provider em cerca de 6 s, e com a cadeia inteira travada o erro sai em cerca de 15 s (medidos pelo gateway).
 
 ## Tabela de fallback
 
@@ -276,16 +294,151 @@ O que cada feature devolve pela borda (`localhost:8000`) quando não há `large`
 | Feature | Sem nenhum `large` (os dois em `error_500`, erro imediato) | Nada responde (cadeia inteira em falha) |
 |---|---|---|
 | F1 Classificar | `200` com a resposta do `anthropic/claude-fake-mini` | `503` `{"detail": "Classificação indisponível: nenhum modelo disponível no momento"}` |
-| F2 Sugerir resposta | `200` com a resposta do `openai/gpt-fake-mini` | `503` `{"detail": "Sugestão indisponível: nenhum modelo disponível no momento"}` |
-| F3 Relatório de temas | período curto (por exemplo, 1 dia: um ou dois lotes de 150 tickets): `200` com a resposta do `openai/gpt-fake-mini` | `503` `{"detail": "Relatório indisponível: nenhum modelo disponível no momento"}` |
+| F2 Sugerir resposta | `200` `text/event-stream` com o texto do `openai/gpt-fake-mini` e o evento `end` | `200` `text/event-stream` só com `event: error` e `message` `Sugestão indisponível: nenhum modelo disponível no momento` (sem nenhum `chunk`) |
+| F3 Relatório de temas | `202`; o status chega a `done` (`303`) com o relatório montado pelas respostas do `openai/gpt-fake-mini` | `202`; o status chega a `failed` com `reason` `Relatório indisponível: nenhum modelo disponível no momento` |
 | F4 Extrair dados | `503` `{"detail": "Extração indisponível: nenhum modelo com a precisão exigida está disponível"}` (sem modelo fraco) | o mesmo `503` |
 
 Outros casos:
 
-- Quando o gateway recusa a chave da própria aplicação (orçamento ou limite de requisições), a aplicação responde `429` `{"detail": "Limite de uso de IA da aplicação atingido"}`. Um `429` do provider não é isso: com a cadeia inteira em `error_429`, a resposta é `503` (sem modelo).
+- Quando o gateway recusa a chave da própria aplicação (orçamento ou limite de requisições): a F1 e a F4 respondem `429` `{"detail": "Limite de uso de IA da aplicação atingido"}`; a F2 responde `200` com só `event: error` e esse texto em `message` (o `200` já saiu quando a recusa chega); na F3 o pedido já foi aceito, e o status chega a `failed` com esse texto em `reason`. Um `429` do provider não é isso: com a cadeia inteira em `error_429`, é falta de modelo (`503` na F1 e na F4; `event: error` de falta de modelo na F2; `failed` com o motivo de falta de modelo na F3).
 - Outros erros `4xx` do gateway (por exemplo, uma chave inválida) continuam como na v1: `500`.
-- Limite conhecido, até a fase do streaming e do assíncrono: a F2 com o primário em `timeout` responde `503` em cerca de 28 s (medido: 28,03 s), porque os 25 s do primário mais cerca de 16 s no outro provider não cabem nos 28 s da aplicação. A F3 de um lote com o primário em `timeout` responde com sucesso em cerca de 25 s (medido: 24,92 s). A F1 com o primário em `timeout` responde com sucesso em cerca de 5,6 s (medido: 5,64 s).
-- Períodos longos, como o mês inteiro (34 lotes em sequência): a rota continua síncrona, o tempo total passa dos 30 s da borda e ela devolve `504`, até a fase do assíncrono (Dor 1). Um dia de dois lotes (2026-08-03, 169 tickets) cabe: 17,42 s com o provider normal e 15,08 s com os dois `large` em `error_500` (medidos). Com o primário em `timeout`, cada lote gasta cerca de 25 s (os 15 s do timeout do primário `helpdesk-topics` mais cerca de 10 s no outro provider), então dois lotes já não cabem: a borda devolve `504` (medido: 30,02 s). Com os dois `large` em `timeout`, F2 e F3 devolvem `503` (F2 medida em 28,04 s; F3 de um lote em 28,10 s). F1 e F4 seguem a coluna "Sem nenhum `large`": F1 respondeu pelo `claude-fake-mini` em 9,45 s e F4 devolveu o `503` em 10,10 s. Com os três destinos da F1 em `timeout` (os dois providers inteiros), a F1 devolve o `503` em 13,61 s, abaixo de 15 s (medido).
+Limites conhecidos:
+
+- A F2 longa e a F3 do mês inteiro deixam de ser limite: o texto da F2 chega aos poucos, e o relatório da F3 não prende a conexão da borda. Nenhum cenário de falha termina em `504` da borda.
+- F2 com o primário em `timeout`: o primeiro trecho vem do outro provider em cerca de 6 s (medido: 5,9 s). Com os dois `large` em `timeout`, o primeiro trecho vem do `mini` em cerca de 10,4 s (medido: 10,36 s). Com os dois providers em `timeout`: `200` com só `event: error` de falta de modelo em cerca de 15 s (medido: 15,12 s).
+- F2 com os dois `large` lentos (`slow`): `200` com só `event: error` de falta de modelo em cerca de 10 s (medido: 10,07 s). A cadeia não chega ao `mini`: quando a lentidão só aparece na leitura do stream, o gateway avança um único destino. A F2 falha de forma explícita, no tempo certo.
+- F2 depois do primeiro trecho: não há troca de destino. Uma falha no meio do texto termina o stream com `event: error` e `A geração foi interrompida`, e o cliente fica com o texto parcial.
+- F2 com falta de modelo ou limite de uso: `200` com `event: error`, não mais `503` nem `429` em JSON. O motivo é a rota devolver os headers antes do primeiro trecho, quando ainda não se sabe se o modelo vai responder.
+- F3 com o primário em `timeout`, um lote: `done` em cerca de 25 s (medido: 25,30 s). Com os dois `large` em `timeout`, um lote termina em `done` pelo `mini` em cerca de 33 s (medido: 33,06 s). Com os dois providers em `error_500`, `failed` em cerca de 7 s (medido: 6,4 s com um pedido); em `timeout`, em cerca de 46 s.
+- F3 faz um relatório por vez, com um só trabalhador. Os pedidos seguintes ficam em `{"state": "pending"}` até a vez deles. Se o relatório em andamento falha por falta de modelo ou por limite de uso, os que estavam na fila falham junto, na hora, com o mesmo `reason`; um pedido feito depois disso começa do zero e pode ter sucesso (a fila não fica envenenada).
+- F3 guarda os relatórios na memória do processo do `app`. Reiniciar o `app` perde os pedidos em andamento e os relatórios prontos (`404`). Isso está fora de escopo, assim como cancelar a geração no provider e reter relatórios por mais tempo.
+- F1 e F4 não mudaram. Com os dois `large` em `timeout`, F1 responde pelo `claude-fake-mini` em cerca de 9,5 s (medido: 9,45 s) e F4 devolve o `503` em cerca de 10 s (medido: 10,10 s). Com o primário da F1 em `timeout`, F1 responde com sucesso em cerca de 5,6 s (medido: 5,64 s). Com os três destinos da F1 em `timeout` (os dois providers inteiros), a F1 devolve o `503` em 13,61 s, abaixo de 15 s (medido).
+
+## Fluxos
+
+Cada feature usa o modo que o contrato dela pede. Todos os comandos chamam a borda (`localhost:8000`) com o provider em modo normal. Os exemplos usam o mesmo ticket:
+
+```bash
+TICKET='{"ticket_id": "TK-00042", "text": "Meu pedido #481516 ainda nao chegou, entrega atrasada, urgente"}'
+```
+
+| Feature | Modo | Pergunta que decide |
+|---|---|---|
+| F1 Classificar | síncrono | alguém está esperando agora, e a saída é curta e cabe no orçamento de latência? Sim: uma chamada de cerca de 1 s |
+| F2 Sugerir resposta | streaming (SSE) | alguém está esperando, e a saída longa é consumível aos poucos? Sim: o atendente lê e edita enquanto o texto chega |
+| F3 Relatório de temas | assíncrono (Request-Reply) | alguém está esperando agora? Não: o painel não expõe callback, e o mês leva cerca de 5,6 min |
+| F4 Extrair dados | síncrono | alguém está esperando agora, e cabe no orçamento de latência? Sim: a automação precisa do resultado para seguir, e a saída é curta (cerca de 1 s) |
+
+### F1 Classificar ticket (síncrono)
+
+```bash
+curl -s -X POST localhost:8000/tickets/classification -H "Content-Type: application/json" -d "$TICKET"
+```
+
+Esperado: `200` em cerca de 1,1 s, `{"ticket_id":"TK-00042","category":"delivery","priority":"high"}`. Entrada inválida (por exemplo, `text` vazio ou `ticket_id` ausente) devolve `422`.
+
+### F2 Sugerir resposta (streaming)
+
+```bash
+curl -N -X POST localhost:8000/tickets/reply-suggestion -H "Content-Type: application/json" -d "$TICKET"
+```
+
+Esperado: `200` com `Content-Type: text/event-stream`. O texto chega em eventos `data:` e o stream termina com um evento `end`:
+
+```
+data: {"chunk": "Olá!"}
+
+data: {"chunk": " Sin"}
+...
+event: end
+data: {"ticket_id": "TK-00042"}
+```
+
+A resposta completa tem cerca de 600 trechos e leva cerca de 16 s. Para medir o primeiro trecho pela borda:
+
+```bash
+START=$(date +%s.%N)
+curl -sN -X POST localhost:8000/tickets/reply-suggestion -H "Content-Type: application/json" -d "$TICKET" \
+  | while IFS= read -r line; do
+      [ -n "$line" ] && { echo "primeira linha em $(awk "BEGIN{print $(date +%s.%N)-$START}") s"; break; }
+    done
+```
+
+O primeiro trecho aparece entre 1,1 s e 1,4 s (medido nesta máquina), bem antes da metade do tempo total. A rota devolve o `200` e os headers na hora, antes de o modelo gerar qualquer texto, com `X-Accel-Buffering: no` para a borda repassar cada trecho sem acumular. Nesta máquina, um antivírus que inspeciona HTTP no computador (o Web Anti-Virus do Kaspersky, que monitora a porta 8000) segura cerca de 1 s da resposta. Essa espera acontece enquanto o modelo gera, e o primeiro trecho continua abaixo de 1,5 s: 1,3 s com o antivírus e cerca de 0,83 s sem ele (a mesma borda numa porta que ele não inspeciona).
+
+Falhas de modelo viram um evento `error`, e o stream termina logo depois do evento. O `200` já foi enviado, então não há outro status para devolver:
+
+- Falha no meio do texto (por exemplo, `midstream_error`): os trechos já enviados ficam e o último evento é `event: error` com `data: {"ticket_id": "TK-00042", "message": "A geração foi interrompida"}`. Não há troca de destino depois do primeiro trecho.
+- Falha antes do primeiro trecho (nenhum modelo responde): só o evento `event: error`, sem nenhum `chunk`, com `message` `Sugestão indisponível: nenhum modelo disponível no momento`.
+- Limite de uso da chave da aplicação: só o evento `event: error`, com `message` `Limite de uso de IA da aplicação atingido`.
+
+Entrada inválida continua `422` em JSON, porque a validação acontece antes do stream.
+
+### F3 Relatório de temas (assíncrono)
+
+O pedido não espera o relatório. A resposta é um `202` sem corpo, com o endereço do status (`Location`) e o intervalo sugerido para consultar (`Retry-After`):
+
+```bash
+RESP=$(curl -s -i -X POST localhost:8000/reports/topics -H "Content-Type: application/json" \
+  -d '{"start": "2026-08-01", "end": "2026-08-31"}')
+echo "$RESP"
+LOCATION=$(echo "$RESP" | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')
+```
+
+Esperado, em cerca de 0,01 s:
+
+```
+HTTP/1.1 202 Accepted
+Location: /reports/topics/status/<id>
+Retry-After: 5
+```
+
+Consulta do status (usa o `LOCATION` do passo anterior), repetida a cada 5 s até o relatório ficar pronto (`303`) ou falhar:
+
+```bash
+while true; do
+  RESP=$(curl -s -w ' HTTP %{http_code}' "localhost:8000$LOCATION")
+  echo "$RESP"
+  case "$RESP" in *'HTTP 303'*|*failed*) break ;; esac
+  sleep 5
+done
+```
+
+Esperado, enquanto roda: `200` `{"state":"running","progress":"1800/5000"}`. Quando o relatório termina, o status devolve `303 See Other` com `Location: /reports/topics/<id>`. Resultado:
+
+```bash
+curl -i "localhost:8000$LOCATION"
+ID=${LOCATION##*/}
+curl -s "localhost:8000/reports/topics/$ID" | head -c 300
+```
+
+O primeiro comando mostra o `303` e o `Location`; o segundo devolve `200` com `{"start": "2026-08-01", "end": "2026-08-31", "total_tickets": 5000, "topics": [...]}`. O mês inteiro leva cerca de 336 s (5,6 min, medido) e faz 34 chamadas `topics` ao provider, todas visíveis em `/admin/calls`:
+
+```bash
+curl -s "localhost:8090/admin/calls?last=5000" | grep -o '"task":"topics"' | wc -l
+```
+
+Campos novos do contrato da F3:
+
+| Resposta | Corpo |
+|---|---|
+| `POST /reports/topics` | `202`, sem corpo, com `Location` e `Retry-After: 5`. Data inválida ou início depois do fim: `422`, antes de enfileirar |
+| status, na fila | `200` `{"state": "pending"}`, com `Retry-After: 5` |
+| status, rodando | `200` `{"state": "running", "progress": "<processados>/<total>"}`, com `Retry-After: 5` |
+| status, falhou | `200` `{"state": "failed", "reason": "<motivo>"}` |
+| status, pronto | `303` com `Location: /reports/topics/<id>` |
+| status, id desconhecido | `404` com `detail` |
+| resultado | `200` com o relatório. Id desconhecido, não pronto ou falho: `404` com `detail` |
+
+Os valores de `reason`: `Relatório indisponível: nenhum modelo disponível no momento` (nenhum modelo respondeu), `Limite de uso de IA da aplicação atingido` (a chave da aplicação foi recusada) e `Falha interna ao gerar o relatório` (outro erro, registrado no log do `app`). Uma tarefa que não consegue terminar chega a `failed` em até 60 s e nunca fica presa em `running`: com os dois providers em `error_500`, em cerca de 7 s; com os dois em `timeout`, em cerca de 46 s (três destinos de 15 s).
+
+### F4 Extrair dados do pedido (síncrono)
+
+```bash
+curl -s -X POST localhost:8000/tickets/extraction -H "Content-Type: application/json" -d "$TICKET"
+```
+
+Esperado: `200` em cerca de 1,1 s, `{"ticket_id":"TK-00042","order_number":"#481516","product":null}`. Um campo errado gera uma troca errada, por isso a F4 não usa modelo fraco (ver "Tabela de fallback").
 
 ## Troca de modelo
 
