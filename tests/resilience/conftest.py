@@ -17,6 +17,9 @@ APP_KEY = os.environ.get("HELPDESK_GATEWAY_KEY", "sk-helpdesk-app-0001")
 MASTER_KEY = os.environ.get("LITELLM_MASTER_KEY", "sk-gateway-master-0001")
 BUDGET_KEY = os.environ.get("GOVERNANCE_BUDGET_KEY", "sk-demo-budget-0001")
 RPM_KEY = os.environ.get("GOVERNANCE_RPM_KEY", "sk-demo-rpm-0001")
+# O provider simulado e o gateway (uvicorn) fecham conexões ociosas após 5 s; o httpx reaproveitaria um socket
+# prestes a fechar ("Server disconnected without sending a response"). Expirar o keep-alive bem antes evita a corrida.
+SHORT_KEEPALIVE = httpx.Limits(keepalive_expiry=1)
 COMPOSE_FILE = Path(__file__).resolve().parents[2] / "compose.yaml"
 
 
@@ -58,7 +61,7 @@ class Provider:
     """Cliente do /admin do provider simulado."""
 
     def __init__(self) -> None:
-        self._client = httpx.Client(base_url=PROVIDER_URL, timeout=30)
+        self._client = httpx.Client(base_url=PROVIDER_URL, timeout=30, limits=SHORT_KEEPALIVE)
 
     def fail(self, provider: str, model: str | None, mode: str) -> None:
         body: dict = {"provider": provider, "mode": mode}
@@ -94,7 +97,7 @@ def provider():
 @pytest.fixture
 def gateway():
     """Devolve `call(key, model, task, text)`: chat completion no gateway, resposta httpx."""
-    client = httpx.Client(base_url=GATEWAY_URL, timeout=60)
+    client = httpx.Client(base_url=GATEWAY_URL, timeout=60, limits=SHORT_KEEPALIVE)
 
     def call(
         key: str = APP_KEY,
