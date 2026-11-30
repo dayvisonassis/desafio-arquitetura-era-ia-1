@@ -44,11 +44,17 @@ class InMemoryReportJobs(ReportJobs):
                 while not self._queue:
                     self._changed.wait()
                 job_id, work, reason_of = self._queue.popleft()
-                self._jobs[job_id] = ReportJob(state="running")
-            self._run(job_id, work, reason_of)
+            try:
+                self._run(job_id, work, reason_of)
+            except Exception as error:
+                # Falha na contabilidade, fora do trabalho: sem esta guarda a thread morreria e a fila pararia.
+                logger.exception("Falha interna no trabalhador ao processar o relatório %s", job_id)
+                with self._changed:
+                    self._jobs[job_id] = ReportJob(state="failed", reason=reason_of(error))
 
     def _run(self, job_id: str, work: Work, reason_of: ReasonOf) -> None:
         def on_progress(done: int, total: int) -> None:
+            # O pedido segue `pending` até o primeiro progresso: `running` sempre vem com `progress`.
             with self._changed:
                 self._jobs[job_id] = ReportJob(state="running", progress=f"{done}/{total}")
 

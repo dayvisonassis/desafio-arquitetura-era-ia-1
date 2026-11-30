@@ -50,7 +50,8 @@ def test_f3_status_lifecycle(provider, edge, reports):
         assert status.status_code == 200
         body = status.json()
         states.append(body["state"])
-        if body["state"] == "running" and "progress" in body:
+        if body["state"] == "running":
+            assert "progress" in body, body  # `running` sempre traz o progresso
             progresses.append(body["progress"])
         time.sleep(0.2)
     else:
