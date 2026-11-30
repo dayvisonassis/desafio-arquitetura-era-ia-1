@@ -147,6 +147,7 @@ def _label_x(i: Fraction, x: float, names: str) -> float:
 
 MS_TEXT = "Main Sequence"
 MS_POSITIONS = (Fraction(1, 2), Fraction(3, 10), Fraction(7, 10), Fraction(1, 5), Fraction(4, 5))
+MS_OFFSET = (6, -8)  # (dx, dy) do texto em relação ao ponto da linha
 SQRT_HALF = 0.5**0.5
 
 
@@ -159,9 +160,6 @@ def _ms_box(x: float, y: float) -> Box:
             xs.append(x + (dx - dy) * SQRT_HALF)
             ys.append(y + (dx + dy) * SQRT_HALF)
     return min(xs), min(ys), max(xs), max(ys)
-
-
-MS_OFFSET = (6, -8)  # (dx, dy) do texto em relação ao ponto da linha
 
 
 def _ms_anchor(circles) -> tuple[float, float]:

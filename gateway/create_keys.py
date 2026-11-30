@@ -69,7 +69,8 @@ def wait_for_gateway() -> None:
 def find_key(key: str) -> dict | None:
     # /key/list filtrado pelo hash da chave responde 200 com lista vazia quando ela não existe
     # (o /key/info deixa traceback no log do gateway nesse caso).
-    query = urllib.parse.urlencode({"key_hash": hashlib.sha256(key.encode("utf-8")).hexdigest(), "return_full_object": "true"})
+    key_hash = hashlib.sha256(key.encode("utf-8")).hexdigest()
+    query = urllib.parse.urlencode({"key_hash": key_hash, "return_full_object": "true"})
     status, text = request("GET", f"/key/list?{query}")
     if status != 200:
         fail(f"Falha ao consultar a chave no gateway (HTTP {status}): {text}")
@@ -96,7 +97,9 @@ def converge_app_key() -> None:
     current = find_key(APP_KEY)
     if current is not None:
         spec = dict(APP_SPEC)
-        # Reenviar budget_duration recalcula budget_reset_at (a janela recomeça): só quando o valor mudou.
+        # Reenviar budget_duration recalcula budget_reset_at. Com "30d" (LiteLLM v1.102.1) a data é o dia 1º do mês
+        # seguinte: reenviar no mesmo mês dá a mesma data, mas reenviar depois do dia 1º e antes do job de reset
+        # empurra a data um mês para a frente sem zerar o gasto, e o reset daquele mês é pulado. Só quando o valor mudou.
         if current.get("budget_duration") == APP_SPEC["budget_duration"]:
             del spec["budget_duration"]
         status, text = request("POST", "/key/update", {"key": APP_KEY, **spec})

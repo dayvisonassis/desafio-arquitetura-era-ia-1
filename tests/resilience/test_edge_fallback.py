@@ -1,4 +1,7 @@
-"""Falhas explícitas da aplicação, pela borda: F1 e F4 com 503, F2 com `event: error`, F3 com `failed`; 429 só para recusa da chave."""
+"""Falhas explícitas da aplicação, pela borda: F1 e F4 com 503, F2 com `event: error`, F3 com `failed`.
+
+O 429 fica só para a recusa da chave da aplicação.
+"""
 
 import json
 import time
@@ -158,10 +161,10 @@ print(json.dumps(out))
 """
 
 
-def test_unavailable_handler_status_and_cause_log(run_in_container):
-    outcome = run_in_container(HANDLER_PROBE)
+def test_unavailable_handler_status_and_cause_log(run_in_container_logged):
+    outcome, stderr = run_in_container_logged(HANDLER_PROBE)
     assert outcome["usage_limit"] == {"status": 429, "body": {"detail": USAGE_LIMIT_DETAIL}}
     assert outcome["no_model"] == {"status": 503, "body": {"detail": DETAIL_F1}}
     # o handler registra a causa original no log da aplicação (stderr do processo da sonda)
-    assert "Sem modelo para helpdesk-classify" in run_in_container.stderr
-    assert "causa-original-xyz" in run_in_container.stderr
+    assert "Sem modelo para helpdesk-classify" in stderr
+    assert "causa-original-xyz" in stderr

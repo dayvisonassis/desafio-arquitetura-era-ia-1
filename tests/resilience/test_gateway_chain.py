@@ -118,7 +118,7 @@ def test_suggest_stream_timeout_is_5s(provider, access):
                 break
     assert first_chunk_at is not None
     assert first_chunk_at < 8, first_chunk_at
-    assert summary(provider.calls())[:2] == [("claude-fake-large", 504), ("gpt-fake-large", 200)]
+    assert summary(provider.calls()) == [("claude-fake-large", 504), ("gpt-fake-large", 200)]
 
 
 def test_primary_again_after_failure(provider, gateway):
@@ -133,7 +133,8 @@ def test_cost_matches_configured_prices(provider, gateway):
     response = gateway(model="helpdesk-classify", task="classify")
     assert response.status_code == 200, response.text
     usage = response.json()["usage"]
-    # preços de gpt-fake-large em gateway/config.yaml (os do README do provider)
+    # Preços por token de gpt-fake-large: os do bloco `helpdesk-classify` de gateway/config.yaml (input_cost_per_token e
+    # output_cost_per_token), que vêm do README do provider. Copiados aqui para não ler o YAML (dependência nova).
     expected = usage["prompt_tokens"] * 0.0000025 + usage["completion_tokens"] * 0.00001
     assert expected > 0
     assert float(response.headers["x-litellm-response-cost"]) == pytest.approx(expected, abs=1e-9, rel=0)

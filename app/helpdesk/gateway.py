@@ -55,25 +55,22 @@ class GatewayLanguageModel(LanguageModel):
     def _timeout(self, capability: str) -> float:
         return self._timeouts.get(capability, DEFAULT_TIMEOUT)
 
+    def _arguments(self, capability: str, task: str, content: str) -> dict:
+        return {
+            "model": capability,
+            "messages": [{"role": "user", "content": f"TASK: {task}\n{content}"}],
+            "max_tokens": 2000,
+            "timeout": self._timeout(capability),
+        }
+
     def complete(self, capability: str, task: str, content: str) -> str:
         with _classified(capability):
-            response = self._client.chat.completions.create(
-                model=capability,
-                messages=[{"role": "user", "content": f"TASK: {task}\n{content}"}],
-                max_tokens=2000,
-                timeout=self._timeout(capability),
-            )
+            response = self._client.chat.completions.create(**self._arguments(capability, task, content))
         return response.choices[0].message.content
 
     def stream(self, capability: str, task: str, content: str) -> Iterator[str]:
         with _classified(capability):
-            response = self._client.chat.completions.create(
-                model=capability,
-                messages=[{"role": "user", "content": f"TASK: {task}\n{content}"}],
-                max_tokens=2000,
-                stream=True,
-                timeout=self._timeout(capability),
-            )
+            response = self._client.chat.completions.create(**self._arguments(capability, task, content), stream=True)
         try:
             for chunk in response:
                 if not chunk.choices:

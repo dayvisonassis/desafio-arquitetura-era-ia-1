@@ -23,7 +23,8 @@ def test_rpm_key_is_refused_without_provider_call(provider, gateway, access):
     responses = [gateway(key=access.rpm) for _ in range(2)]
     refused = [r for r in responses if r.status_code == 429]
     assert refused, [r.status_code for r in responses]
-    # recusa por limite de requisições (a aplicação a distingue do 429 de falta de modelo por este `type`)
+    # recusa por limite de requisições; o `type` throttling_error também vem do 429 de falta de modelo, então a
+    # aplicação separa a recusa da chave pelo prefixo da mensagem "Rate limit exceeded for api_key" (gateway.py)
     assert refused[0].json()["error"]["type"] == "throttling_error", refused[0].text
     # só as chamadas aceitas chegaram ao provider: a recusa não aparece em /admin/calls
     accepted = sum(1 for r in responses if r.status_code == 200)

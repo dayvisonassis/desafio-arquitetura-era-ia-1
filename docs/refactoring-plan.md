@@ -12,7 +12,8 @@ Todos os números usam a régua fixa do `metrics/coupling.py` (a mesma nas três
 `.py` de `app/helpdesk/` (exceto `__init__.py`); dependência é um import que resolve para outro componente; Ca é
 quantos componentes importam este; Ce é quantos este importa; I = Ce / (Ce + Ca), ou 0 quando Ce + Ca = 0; A = classes
 abstratas (`Protocol` ou `ABC`) ÷ total de classes, ou 0 quando o módulo não tem classes; D = |A + I − 1|. Zona de
-dor: A < 0,5, I < 0,5 e D ≥ 0,5. Valores com duas casas e vírgula decimal.
+dor: A < 0,5, I < 0,5 e D ≥ 0,5. Zona de inutilidade, simétrica à de dor: A > 0,5, I > 0,5 e D ≥ 0,5 (o triângulo com
+A + I ≥ 1,5 que o gráfico sombreia). Valores com duas casas e vírgula decimal.
 
 ## Ponto de partida
 
@@ -188,7 +189,8 @@ I < 0,5 e D ≥ 0,5: `gateway` e `tickets` têm D = 0,50, mas com I = 0,50.
 O D das features sobe: `classification`, `extraction` e `suggestion` de 0,25 e `report` de 0,20 para 0,33. A subida
 vem de o Ce ter caído para 2 (de 3 ou 4) enquanto o Ca continua 1: o I baixa de 0,75 ou 0,80 para 0,67 e, com
 A = 0,00, a feature se afasta da Main Sequence. Isso não é regressão: as duas dependências que restaram (`ports` e
-`schemas`) são as que o desenho pede, e as features continuam fora da zona de dor (I = 0,67, acima de 0,5) e da zona de inutilidade (A = 0,00).
+`schemas`) são as que o desenho pede, e as features continuam fora da zona de dor (I = 0,67, acima de 0,5) e da zona de
+inutilidade (A = 0,00).
 
 **Critério de pronto, verificado nesta fase:**
 

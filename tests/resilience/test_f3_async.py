@@ -104,14 +104,13 @@ def test_f3_both_providers_hung_fails_within_60s(provider, reports):
     assert single.state == "failed"
     assert single.payload == {"state": "failed", "reason": DETAIL_F3}
     assert single.elapsed < 60
-    print(f"\nF3 com os dois providers travados: failed em {single.elapsed:.1f} s")
 
     started = time.monotonic()
     urls = [reports.submit(ONE_DAY).headers["location"] for _ in range(2)]  # o segundo falha junto com o primeiro
     outcomes = [reports.wait(url, timeout=60, since=started) for url in urls]
     assert [o.state for o in outcomes] == ["failed", "failed"]
+    assert all(o.payload["reason"] == DETAIL_F3 for o in outcomes)
     assert time.monotonic() - started < 60
-    print(f"\nF3 com os dois providers travados, dois pedidos: failed em {time.monotonic() - started:.1f} s")
 
 
 def test_f3_works_after_failure(provider, reports):
@@ -129,7 +128,6 @@ def test_f3_both_large_hung_uses_mini(provider, reports):
     provider.fail("anthropic", "claude-fake-large", "timeout")
     provider.fail("openai", "gpt-fake-large", "timeout")
     outcome = reports.run(ONE_DAY, timeout=60)
-    print(f"\nF3 com os dois large travados, um lote: done em {outcome.elapsed:.1f} s")
     assert outcome.state == "done"
     assert outcome.elapsed <= 45
     assert outcome.payload["total_tickets"] == 137

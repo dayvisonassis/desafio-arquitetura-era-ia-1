@@ -33,28 +33,29 @@ def access():
     return SimpleNamespace(url=GATEWAY_URL, app=APP_KEY, master=MASTER_KEY, budget=BUDGET_KEY, rpm=RPM_KEY)
 
 
+def _run_in_app_container(code: str) -> tuple[dict, str]:
+    result = subprocess.run(
+        ["docker", "compose", "-f", str(COMPOSE_FILE), "exec", "-T", "app", "python", "-"],
+        input=code,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=180,
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout.strip().splitlines()[-1]), result.stderr
+
+
 @pytest.fixture
 def run_in_container():
-    """Devolve `run(code)`: roda `code` no contêiner do `app` (via stdin) e devolve o JSON da última linha impressa.
+    """Devolve `run(code)`: roda `code` no contêiner do `app` (via stdin) e devolve o JSON da última linha impressa."""
+    return lambda code: _run_in_app_container(code)[0]
 
-    A saída de erro (onde saem os logs da aplicação) fica em `run.stderr`, atualizada a cada chamada.
-    """
 
-    def run(code: str) -> dict:
-        result = subprocess.run(
-            ["docker", "compose", "-f", str(COMPOSE_FILE), "exec", "-T", "app", "python", "-"],
-            input=code,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=180,
-        )
-        run.stderr = result.stderr
-        assert result.returncode == 0, result.stderr
-        return json.loads(result.stdout.strip().splitlines()[-1])
-
-    run.stderr = ""
-    return run
+@pytest.fixture
+def run_in_container_logged():
+    """Como `run_in_container`, mas `run(code)` devolve `(json, stderr)`: o stderr é onde saem os logs da aplicação."""
+    return _run_in_app_container
 
 
 class Provider:
@@ -147,7 +148,10 @@ class StreamResult:
 
     @property
     def first_chunk_at(self) -> float:
-        return next(at for name, _, at in self.events if name == "message")
+        for name, _, at in self.events:
+            if name == "message":
+                return at
+        raise AssertionError(f"o stream não trouxe nenhum trecho (eventos: {self.names()})")
 
     def names(self) -> list[str]:
         return [name for name, _, _ in self.events]
@@ -190,11 +194,22 @@ class Reports:
 
     def __init__(self, edge: httpx.Client) -> None:
         self._edge = edge
+        self._submitted: list[str] = []
 
     def submit(self, period: dict) -> httpx.Response:
-        return self._edge.post("/reports/topics", json=period)
+        response = self._edge.post("/reports/topics", json=period)
+        if response.status_code == 202:
+            self._submitted.append(response.headers["location"])
+        return response
 
-    def wait(self, status_url: str, timeout: float = 120, since: float | None = None) -> JobOutcome:
+    def drain(self) -> None:
+        """Espera os pedidos enfileirados terminarem (o trabalhador é um só): nenhum teste deixa relatório rodando."""
+        for status_url in self._submitted:
+            self.wait(status_url, timeout=120)
+
+    def wait(
+        self, status_url: str, timeout: float = 120, since: float | None = None, interval: float = 0.5
+    ) -> JobOutcome:
         """Consulta o status até `303` (lê o relatório) ou `failed`; falha o teste se passar do prazo."""
         started = since if since is not None else time.monotonic()
         seen: list[str] = []
@@ -209,7 +224,7 @@ class Reports:
             seen.append(body["state"])
             if body["state"] == "failed":
                 return JobOutcome("failed", body, seen, time.monotonic() - started)
-            time.sleep(0.5)
+            time.sleep(interval)
         raise AssertionError(f"o pedido {status_url} não terminou em {timeout} s (estados vistos: {seen[-3:]})")
 
     def run(self, period: dict, timeout: float = 120) -> JobOutcome:
@@ -221,4 +236,8 @@ class Reports:
 
 @pytest.fixture
 def reports(edge):
-    return Reports(edge)
+    client = Reports(edge)
+    try:
+        yield client
+    finally:
+        client.drain()

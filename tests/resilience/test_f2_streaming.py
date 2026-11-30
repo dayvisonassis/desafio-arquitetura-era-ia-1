@@ -65,7 +65,8 @@ def test_f2_both_large_slow_uses_mini(provider, read_stream):
     assert result.status_code == 200
     assert result.text.strip()
     assert result.names()[-1] == "end"
-    assert ("gpt-fake-mini", 200) in summary(provider.calls())
+    # os dois large são cortados em ~5 s (o provider registra o streaming cortado com 200) e o mini responde
+    assert summary(provider.calls()) == [("claude-fake-large", 200), ("gpt-fake-large", 200), ("gpt-fake-mini", 200)]
     assert result.first_chunk_at < 15
 
 
@@ -127,8 +128,8 @@ asyncio.run(run())
 """
 
 
-def test_f2_unexpected_failure_becomes_error_event(run_in_container):
-    outcome = run_in_container(UNEXPECTED_FAILURE_PROBE)
+def test_f2_unexpected_failure_becomes_error_event(run_in_container_logged):
+    outcome, stderr = run_in_container_logged(UNEXPECTED_FAILURE_PROBE)
     # A borda (nginx) consome o X-Accel-Buffering e não o repassa ao cliente; por isso o header é conferido na aplicação.
     assert outcome["headers"]["x-accel-buffering"] == "no"
     parts = outcome["parts"]
@@ -138,8 +139,8 @@ def test_f2_unexpected_failure_becomes_error_event(run_in_container):
     assert json.loads(last[1].removeprefix("data: ")) == STREAM_ERROR
     assert not any(part.startswith("event: end") for part in parts)
     # a falha inesperada também chega ao log da aplicação, com a causa
-    assert "Falha inesperada no stream da sugestão de resposta do ticket TK-00042" in run_in_container.stderr
-    assert "falha inesperada" in run_in_container.stderr
+    assert "Falha inesperada no stream da sugestão de resposta do ticket TK-00042" in stderr
+    assert "falha inesperada" in stderr
 
 
 USAGE_LIMIT_PROBE = """
@@ -166,15 +167,15 @@ asyncio.run(run())
 """
 
 
-def test_f2_usage_limit_is_error_event_only(run_in_container):
-    outcome = run_in_container(USAGE_LIMIT_PROBE)
+def test_f2_usage_limit_is_error_event_only(run_in_container_logged):
+    outcome, stderr = run_in_container_logged(USAGE_LIMIT_PROBE)
     assert outcome["status"] == 200
     assert len(outcome["parts"]) == 1
     lines = outcome["parts"][0].strip().splitlines()
     assert lines[0] == "event: error"
     assert json.loads(lines[1].removeprefix("data: ")) == {"ticket_id": "TK-00042", "message": USAGE_LIMIT_DETAIL}
     # a falta de modelo também deixa uma linha no log, como nas outras features
-    assert "Sem modelo para" in run_in_container.stderr
+    assert "Sem modelo para" in stderr
 
 
 SLOW_FIRST_CHUNK_PROBE = """

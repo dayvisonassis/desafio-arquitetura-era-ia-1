@@ -21,7 +21,6 @@ STREAM_ERROR_MESSAGE = "A geração foi interrompida"
 NO_MODEL_DETAILS = {
     classification.CAPABILITY: "Classificação indisponível: nenhum modelo disponível no momento",
     suggestion.CAPABILITY: "Sugestão indisponível: nenhum modelo disponível no momento",
-    report.CAPABILITY: report.UNAVAILABLE_DETAIL,
     extraction.CAPABILITY: "Extração indisponível: nenhum modelo com a precisão exigida está disponível",
 }
 

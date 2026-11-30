@@ -206,6 +206,7 @@ def test_cli_writes_svg_next_to_csv(make_pkg, tmp_path, monkeypatch):
         if not existed and results.is_dir() and not any(results.iterdir()):
             results.rmdir()
 
+
 def test_text_overrides_are_classes_not_attributes():
     """Atributos de apresentação perdem para a regra `text{}` do <style>."""
     root = parse()
