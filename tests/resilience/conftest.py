@@ -5,6 +5,7 @@ import os
 import subprocess
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -13,6 +14,9 @@ HELPDESK_URL = os.environ.get("HELPDESK_URL", "http://localhost:8000")
 PROVIDER_URL = os.environ.get("PROVIDER_URL", "http://localhost:8090")
 GATEWAY_URL = os.environ.get("GATEWAY_URL", "http://localhost:4000")
 APP_KEY = os.environ.get("HELPDESK_GATEWAY_KEY", "sk-helpdesk-app-0001")
+MASTER_KEY = os.environ.get("LITELLM_MASTER_KEY", "sk-gateway-master-0001")
+BUDGET_KEY = os.environ.get("GOVERNANCE_BUDGET_KEY", "sk-demo-budget-0001")
+RPM_KEY = os.environ.get("GOVERNANCE_RPM_KEY", "sk-demo-rpm-0001")
 COMPOSE_FILE = Path(__file__).resolve().parents[2] / "compose.yaml"
 
 
@@ -21,8 +25,17 @@ def pytest_configure(config):
 
 
 @pytest.fixture
+def access():
+    """URL do gateway e as chaves usadas pelos testes (aplicação, mestra, orçamento e limite de requisições)."""
+    return SimpleNamespace(url=GATEWAY_URL, app=APP_KEY, master=MASTER_KEY, budget=BUDGET_KEY, rpm=RPM_KEY)
+
+
+@pytest.fixture
 def run_in_container():
-    """Devolve `run(code)`: roda `code` no contêiner do `app` (via stdin) e devolve o JSON da última linha impressa."""
+    """Devolve `run(code)`: roda `code` no contêiner do `app` (via stdin) e devolve o JSON da última linha impressa.
+
+    A saída de erro (onde saem os logs da aplicação) fica em `run.stderr`, atualizada a cada chamada.
+    """
 
     def run(code: str) -> dict:
         result = subprocess.run(
@@ -33,9 +46,11 @@ def run_in_container():
             encoding="utf-8",
             timeout=180,
         )
+        run.stderr = result.stderr
         assert result.returncode == 0, result.stderr
         return json.loads(result.stdout.strip().splitlines()[-1])
 
+    run.stderr = ""
     return run
 
 
@@ -78,7 +93,7 @@ def provider():
 
 @pytest.fixture
 def gateway():
-    """Devolve `call(key, model, task, text, timeout)`: chat completion no gateway, resposta httpx."""
+    """Devolve `call(key, model, task, text)`: chat completion no gateway, resposta httpx."""
     client = httpx.Client(base_url=GATEWAY_URL, timeout=60)
 
     def call(
@@ -117,7 +132,6 @@ class StreamResult:
         self.status_code = status_code
         self.headers = headers
         self.events: list[tuple[str, dict, float]] = []  # (nome, dados, segundos desde o envio)
-        self.json: dict | None = None  # corpo, quando a resposta não é stream
         self.total = 0.0
 
     @property
@@ -144,18 +158,14 @@ def read_stream(edge):
         started = time.monotonic()
         with edge.stream("POST", path, json=body) as response:
             result = StreamResult(response.status_code, response.headers)
-            if not response.headers.get("content-type", "").startswith("text/event-stream"):
-                response.read()
-                result.json = response.json()
-            else:
-                name = "message"
-                for line in response.iter_lines():
-                    if line.startswith("event:"):
-                        name = line[len("event:"):].strip()
-                    elif line.startswith("data:"):
-                        data = json.loads(line[len("data:"):].strip())
-                        result.events.append((name, data, time.monotonic() - started))
-                        name = "message"
+            name = "message"
+            for line in response.iter_lines():
+                if line.startswith("event:"):
+                    name = line[len("event:"):].strip()
+                elif line.startswith("data:"):
+                    data = json.loads(line[len("data:"):].strip())
+                    result.events.append((name, data, time.monotonic() - started))
+                    name = "message"
         result.total = time.monotonic() - started
         return result
 

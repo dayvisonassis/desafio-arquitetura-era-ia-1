@@ -1,22 +1,14 @@
 """Governança: chaves com orçamento e limite de requisições recusam no gateway, antes do provider."""
 
-import os
-
 import httpx
 
-GATEWAY_URL = os.environ.get("GATEWAY_URL", "http://localhost:4000")
-MASTER_KEY = os.environ.get("LITELLM_MASTER_KEY", "sk-gateway-master-0001")
-APP_KEY = os.environ.get("HELPDESK_GATEWAY_KEY", "sk-helpdesk-app-0001")
-BUDGET_KEY = os.environ.get("GOVERNANCE_BUDGET_KEY", "sk-demo-budget-0001")
-RPM_KEY = os.environ.get("GOVERNANCE_RPM_KEY", "sk-demo-rpm-0001")
 
-
-def test_budget_key_is_refused_without_provider_call(provider, gateway):
+def test_budget_key_is_refused_without_provider_call(provider, gateway, access):
     refused = None
     calls_before_refusal = 0
     for _ in range(3):
         calls_before_refusal = len(provider.calls())
-        response = gateway(key=BUDGET_KEY)
+        response = gateway(key=access.budget)
         if 400 <= response.status_code < 500:
             refused = response
             break
@@ -27,19 +19,22 @@ def test_budget_key_is_refused_without_provider_call(provider, gateway):
     assert len(provider.calls()) == calls_before_refusal
 
 
-def test_rpm_key_is_refused_without_provider_call(provider, gateway):
-    responses = [gateway(key=RPM_KEY) for _ in range(2)]
-    assert any(r.status_code == 429 for r in responses), [r.status_code for r in responses]
+def test_rpm_key_is_refused_without_provider_call(provider, gateway, access):
+    responses = [gateway(key=access.rpm) for _ in range(2)]
+    refused = [r for r in responses if r.status_code == 429]
+    assert refused, [r.status_code for r in responses]
+    # recusa por limite de requisições (a aplicação a distingue do 429 de falta de modelo por este `type`)
+    assert refused[0].json()["error"]["type"] == "throttling_error", refused[0].text
     # só as chamadas aceitas chegaram ao provider: a recusa não aparece em /admin/calls
     accepted = sum(1 for r in responses if r.status_code == 200)
     assert len(provider.calls()) == accepted
 
 
-def test_app_key_has_monthly_cap_and_rate_limit():
+def test_app_key_has_monthly_cap_and_rate_limit(access):
     response = httpx.get(
-        f"{GATEWAY_URL}/key/info",
-        params={"key": APP_KEY},
-        headers={"Authorization": f"Bearer {MASTER_KEY}"},
+        f"{access.url}/key/info",
+        params={"key": access.app},
+        headers={"Authorization": f"Bearer {access.master}"},
         timeout=30,
     )
     assert response.status_code == 200, response.text

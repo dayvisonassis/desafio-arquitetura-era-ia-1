@@ -124,6 +124,9 @@ def test_f2_unexpected_failure_becomes_error_event(run_in_container):
     assert last[0] == "event: error"
     assert json.loads(last[1].removeprefix("data: ")) == STREAM_ERROR
     assert not any(part.startswith("event: end") for part in parts)
+    # a falha inesperada também chega ao log da aplicação, com a causa
+    assert "Falha inesperada no stream da sugestão de resposta do ticket TK-00042" in run_in_container.stderr
+    assert "falha inesperada" in run_in_container.stderr
 
 
 USAGE_LIMIT_PROBE = """

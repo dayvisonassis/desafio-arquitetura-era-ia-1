@@ -43,9 +43,12 @@ class GatewayLanguageModel(LanguageModel):
     def __init__(self, base_url: str, api_key: str, timeouts: Mapping[str, float] | None = None):
         # Sem retries aqui: o gateway já faz as tentativas (2 por destino em 500/503 e 429, 1 em timeout, conforme
         # gateway/config.yaml), e as duas camadas se multiplicariam (docs/refactoring-plan.md, Revisões).
-        # O timeout padrão de 28 s fica abaixo dos 30 s da borda; `timeouts` o troca por capacidade. No streaming
-        # ele vale entre um pedaço de resposta e o seguinte; quem limita a espera até o primeiro trecho é o
-        # `stream_timeout` do gateway.
+        # Timeout do cliente: 28 s por padrão, abaixo dos 30 s da borda; `timeouts` o troca por capacidade (50 s na
+        # F3, que roda fora da conexão). A leitura do SDK também limita a espera pelos headers, e o gateway só os
+        # envia quando o primeiro trecho chega, depois de percorrer a cadeia de destinos: no streaming esse valor
+        # é o teto do tempo total até o primeiro trecho. Cada destino é limitado pelo gateway (gateway/config.yaml):
+        # `stream_timeout` de 5 s no streaming da F2 e `timeout` de 4,5 s (F1), 5 s (F4), 15 s (F3) e 25 s (F2 sem
+        # streaming) por tentativa.
         self._client = OpenAI(api_key=api_key, base_url=base_url, max_retries=0, timeout=DEFAULT_TIMEOUT)
         self._timeouts = dict(timeouts or {})
 

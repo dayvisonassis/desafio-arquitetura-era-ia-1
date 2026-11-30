@@ -2,6 +2,7 @@
 
 import time
 
+import httpx
 import pytest
 
 # capacidade -> (tarefa, (provider, modelo) primário, (provider, modelo) equivalente, modelo fraco ou None)
@@ -79,10 +80,45 @@ def test_primary_timeout_moves_on_without_retry(provider, gateway):
     elapsed = time.monotonic() - started
     assert response.status_code == 200, response.text
     assert elapsed < 10
-    calls = provider.calls()
-    assert [c["model"] for c in calls].count("gpt-fake-large") <= 1
-    assert calls[-1]["model"] == "claude-fake-large"
-    assert calls[-1]["status"] == 200
+    # uma tentativa só no primário (sem retry em timeout), registrada como 504, e o sucesso no equivalente
+    assert summary(provider.calls()) == [("gpt-fake-large", 504), ("claude-fake-large", 200)]
+
+
+def test_topics_timeout_is_15s_per_attempt(provider, gateway):
+    provider.fail("anthropic", "claude-fake-large", "timeout")
+    started = time.monotonic()
+    response = gateway(model="helpdesk-topics", task="topics")
+    elapsed = time.monotonic() - started
+    assert response.status_code == 200, response.text
+    assert 14 <= elapsed < 25, elapsed  # 15 s do `timeout` do `topics`, mais a chamada ao equivalente
+    assert summary(provider.calls()) == [("claude-fake-large", 504), ("gpt-fake-large", 200)]
+
+
+def test_suggest_stream_timeout_is_5s(provider, access):
+    # Streaming direto no gateway: sem o `stream_timeout` (5 s) valeria o `timeout` de 25 s.
+    provider.fail("anthropic", "claude-fake-large", "timeout")
+    started = time.monotonic()
+    first_chunk_at = None
+    with httpx.stream(
+        "POST",
+        f"{access.url}/v1/chat/completions",
+        headers={"Authorization": f"Bearer {access.app}"},
+        json={
+            "model": "helpdesk-suggest",
+            "max_tokens": 2000,
+            "stream": True,
+            "messages": [{"role": "user", "content": "TASK: suggest\nMeu pedido não chegou"}],
+        },
+        timeout=60,
+    ) as response:
+        assert response.status_code == 200
+        for line in response.iter_lines():
+            if line.startswith("data:") and "[DONE]" not in line:
+                first_chunk_at = time.monotonic() - started
+                break
+    assert first_chunk_at is not None
+    assert first_chunk_at < 8, first_chunk_at
+    assert summary(provider.calls())[:2] == [("claude-fake-large", 504), ("gpt-fake-large", 200)]
 
 
 def test_primary_again_after_failure(provider, gateway):
@@ -93,7 +129,11 @@ def test_primary_again_after_failure(provider, gateway):
     assert summary(provider.calls()) == [("gpt-fake-large", 200)]
 
 
-def test_cost_is_not_zero(provider, gateway):
+def test_cost_matches_configured_prices(provider, gateway):
     response = gateway(model="helpdesk-classify", task="classify")
     assert response.status_code == 200, response.text
-    assert float(response.headers["x-litellm-response-cost"]) > 0
+    usage = response.json()["usage"]
+    # preços de gpt-fake-large em gateway/config.yaml (os do README do provider)
+    expected = usage["prompt_tokens"] * 0.0000025 + usage["completion_tokens"] * 0.00001
+    assert expected > 0
+    assert float(response.headers["x-litellm-response-cost"]) == pytest.approx(expected, abs=1e-9, rel=0)

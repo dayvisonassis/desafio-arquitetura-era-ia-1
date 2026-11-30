@@ -1,14 +1,14 @@
-"""Erros explícitos da aplicação, pela borda: 503 quando nenhum modelo responde, 429 só para recusa da chave."""
+"""Falhas explícitas da aplicação, pela borda: F1 e F4 com 503, F2 com `event: error`, F3 com `failed`; 429 só para recusa da chave."""
 
 import json
-import os
-import subprocess
 import time
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 EXPECTED = REPO / "tests" / "characterization" / "expected"
-RPM_KEY = os.environ.get("GOVERNANCE_RPM_KEY", "sk-demo-rpm-0001")
+USAGE_LIMIT_DETAIL = "Limite de uso de IA da aplicação atingido"
 
 TICKET = {"ticket_id": "TK-00042", "text": "Meu pedido #481516 não chegou e já passou do prazo, urgente"}
 ONE_DAY = {"start": "2026-08-01", "end": "2026-08-01"}
@@ -59,7 +59,7 @@ def test_no_large_follows_fallback_table(provider, edge, read_stream, reports):
     assert f4.json() == {"detail": DETAIL_F4}
 
 
-def test_nothing_available_is_503(provider, edge, read_stream, reports):
+def test_nothing_available_fails_explicitly_in_every_feature(provider, edge, read_stream, reports):
     provider.fail("openai", None, "error_500")
     provider.fail("anthropic", None, "error_500")
     for call, detail in ((classify, DETAIL_F1), (extract, DETAIL_F4)):
@@ -113,33 +113,55 @@ def test_f3_primary_timeout_still_completes(provider, edge, reports):
     assert time.monotonic() - started < 1
     outcome = reports.wait(response.headers["location"], timeout=60)
     assert outcome.state == "done"
-    assert outcome.payload["total_tickets"] == 137
+    expected = json.loads((EXPECTED / "topics_2026-08-01_2026-08-01.json").read_text(encoding="utf-8"))
+    assert outcome.payload == expected
 
 
 PROBE = """
-import sys
+import json, os
 from helpdesk.gateway import GatewayLanguageModel
 from helpdesk.ports import LanguageModelUnavailable
-import os
 
-model = GatewayLanguageModel(os.environ["HELPDESK_GATEWAY_URL"], sys.argv[1])
+model = GatewayLanguageModel(os.environ["HELPDESK_GATEWAY_URL"], KEY)
+outcomes = []
 for _ in range(3):
     try:
         model.complete("helpdesk-classify", "classify", "Meu pedido não chegou")
-        print("ok")
+        outcomes.append("ok")
     except LanguageModelUnavailable as error:
-        print(error.reason)
+        outcomes.append(error.reason)
+print(json.dumps(outcomes))
 """
 
 
-def test_usage_limit_reason(provider):
-    result = subprocess.run(
-        ["docker", "compose", "-f", str(REPO / "compose.yaml"), "exec", "-T", "app", "python", "-c", PROBE, RPM_KEY],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=120,
-    )
-    assert result.returncode == 0, result.stderr
-    outcomes = result.stdout.split()
+@pytest.mark.parametrize("key_name", ["rpm", "budget"])
+def test_usage_limit_reason(provider, run_in_container, access, key_name):
+    # Recusa da chave (limite de requisições ou orçamento) vira `usage_limit`, não falta de modelo.
+    outcomes = run_in_container(f"KEY = {getattr(access, key_name)!r}\n" + PROBE)
     assert "usage_limit" in outcomes, outcomes
+    assert "no_model" not in outcomes, outcomes
+
+
+HANDLER_PROBE = """
+import json
+from helpdesk import main
+from helpdesk.ports import NO_MODEL, USAGE_LIMIT, LanguageModelUnavailable
+
+out = {}
+for name, reason in (("usage_limit", USAGE_LIMIT), ("no_model", NO_MODEL)):
+    try:
+        raise LanguageModelUnavailable("helpdesk-classify", reason) from RuntimeError("causa-original-xyz")
+    except LanguageModelUnavailable as error:
+        response = main.language_model_unavailable(None, error)
+        out[name] = {"status": response.status_code, "body": json.loads(response.body)}
+print(json.dumps(out))
+"""
+
+
+def test_unavailable_handler_status_and_cause_log(run_in_container):
+    outcome = run_in_container(HANDLER_PROBE)
+    assert outcome["usage_limit"] == {"status": 429, "body": {"detail": USAGE_LIMIT_DETAIL}}
+    assert outcome["no_model"] == {"status": 503, "body": {"detail": DETAIL_F1}}
+    # o handler registra a causa original no log da aplicação (stderr do processo da sonda)
+    assert "Sem modelo para helpdesk-classify" in run_in_container.stderr
+    assert "causa-original-xyz" in run_in_container.stderr
