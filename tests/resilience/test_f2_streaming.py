@@ -1,4 +1,4 @@
-"""F2 em streaming, pela borda: primeiro trecho cedo, falhas antes do stream (JSON) e durante o stream (`event: error`)."""
+"""F2 em streaming, pela borda: primeiro trecho cedo e toda falha, antes ou durante o stream, como `200` + `event: error`."""
 
 import json
 import time
@@ -160,6 +160,8 @@ def test_f2_usage_limit_is_error_event_only(run_in_container):
     lines = outcome["parts"][0].strip().splitlines()
     assert lines[0] == "event: error"
     assert json.loads(lines[1].removeprefix("data: ")) == {"ticket_id": "TK-00042", "message": USAGE_LIMIT_DETAIL}
+    # a falta de modelo também deixa uma linha no log, como nas outras features
+    assert "Sem modelo para" in run_in_container.stderr
 
 
 SLOW_FIRST_CHUNK_PROBE = """

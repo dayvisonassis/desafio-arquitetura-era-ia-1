@@ -79,6 +79,7 @@ def _suggestion_events(ticket_id: str, chunks: Iterator[str]) -> Iterator[str]:
             started = True
             yield _chunk_event(text)
     except LanguageModelUnavailable as error:
+        logger.warning("Sem modelo para %s (%s)", error.capability, error.reason, exc_info=error.__cause__)
         if started:
             message = STREAM_ERROR_MESSAGE
         elif error.reason == USAGE_LIMIT:
