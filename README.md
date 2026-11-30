@@ -5,12 +5,27 @@ O enunciado completo está no repositório base.
 
 ## Visão geral
 
-_A preencher ao fim da evolução._
+Um helpdesk com IA com quatro features: classificar o ticket (F1), sugerir uma resposta (F2), montar o relatório de temas (F3) e extrair os dados do pedido (F4). A aplicação (`app/helpdesk/`, Python 3.12 e FastAPI) não fala com nenhum provider: toda chamada a modelo passa por um gateway LiteLLM self-hosted (serviço `gateway`), que conhece os dois providers simulados e as chaves deles. A aplicação só usa quatro nomes lógicos (`helpdesk-classify`, `helpdesk-suggest`, `helpdesk-topics`, `helpdesk-extract`) e uma chave do próprio gateway, com orçamento e limite de requisições. Cada feature usa o modo que o contrato dela pede: F1 e F4 síncronas (cerca de 1,1 s), F2 em streaming (o primeiro trecho em cerca de 1 s, o texto completo em cerca de 16 s) e F3 assíncrona (`202` na hora, status consultado até o relatório ficar pronto). O componente de `app/` que chama o gateway é `app/helpdesk/gateway.py`, e só o ponto de composição (`app/helpdesk/main.py`) o importa. Cada decisão tem um ADR (ver "Mapa de decisões").
+
+Quando um provider cai, o gateway tenta de novo uma vez (erro `500`, `503` ou `429`), passa para o `large` equivalente do outro provider e, onde a política aceita uma resposta pior, para o `mini`. Com a queda de um provider, as quatro features seguem respondendo. Sem nenhum `large` disponível, a F1, a F2 e a F3 respondem pelo `mini`; a F4 (um campo errado gera uma troca errada) não usa modelo fraco e falha de forma explícita, com `503`. Se a chave da aplicação atinge o orçamento ou o limite de requisições, o gateway recusa antes de chamar o provider, e cada feature devolve esse limite à sua maneira (ver "Tabela de fallback"). Nenhuma requisição termina em `504` da borda, nem nos cenários de falha.
 
 ## Diagnóstico da v1
 
 Diagnóstico da aplicação recebida, feito antes de qualquer mudança em `app/`. As linhas citadas são as do
 código recebido, preservado na tag `v1-coupled`, idêntico ao repositório base.
+
+**Para reproduzir.** Os comandos das quatro dores só reproduzem as observações num checkout da `v1-coupled`,
+rodando o compose dela: na `main`, a aplicação chama o gateway e as dores não existem. Pare antes a stack da
+`main` (`docker compose down`), por causa das portas, e suba a da tag:
+
+```bash
+git worktree add ../v1 v1-coupled
+cp .env.example .env   # dentro de ../v1: o .env não é versionado
+docker compose up -d --build --wait   # dentro de ../v1
+```
+
+Ao terminar, `docker compose down -v` dentro de `../v1`, `git worktree remove ../v1` na raiz e, na `main`,
+`docker compose up -d --build --wait` de novo. As linhas de `app/` citadas abaixo são as da tag, não as da `main`.
 
 **Como foi medido.** Ambiente subido com `cp .env.example .env && docker compose up -d --build --wait`.
 Toda requisição passou pela borda (`localhost:8000`), com o tempo medido por
@@ -185,7 +200,33 @@ docker compose up -d --build --wait
 curl -s localhost:8000/health
 ```
 
-O gasto da chave da aplicação fica no volume `gateway-db-data` (banco do gateway) e sobrevive a `docker compose down` e `up`, junto com a janela do teto mensal. `docker compose down -v` apaga o volume e zera gasto e chaves (útil se o teto for atingido em desenvolvimento).
+O gasto da chave da aplicação fica no volume `gateway-db-data` (banco do gateway) e sobrevive a `docker compose down` e `up`, junto com a janela do teto mensal. `docker compose down -v` apaga o volume e zera gasto e chaves. É preciso quando o teto é atingido em desenvolvimento e depois de trocar uma chave no `.env`: o gateway exige alias único por chave, e o serviço `gateway-keys` falha (`HTTP 400 Key with alias ... already exists`) se o volume antigo guarda a chave anterior.
+
+Nos comandos deste README, `python` é o Python 3.12 ou mais novo (`python3`, se o sistema não tiver `python`). Os comandos são para um shell POSIX.
+
+### Arquivos e serviços do projeto
+
+Além de `provider-fake/`, `edge/` e `data/` (da base, sem alteração), a entrega tem:
+
+| Caminho | O que é |
+|---|---|
+| `app/` | a aplicação (serviço `app`); `app/helpdesk/gateway.py` é o único componente que chama o gateway |
+| `gateway/` | configuração do gateway (`config.yaml`) e o script que cria as chaves (`create_keys.py`) |
+| serviço `gateway` | LiteLLM Proxy na frente dos providers (ADR 0002) |
+| serviço `gateway-db` | Postgres do gateway, com o volume nomeado `gateway-db-data` (ADR 0008) |
+| serviço `gateway-keys` | execução única: cria as chaves da aplicação e de demonstração a cada `up` (ADR 0009) |
+| `tests/characterization/` | suíte de caracterização |
+| `tests/resilience/` | testes de resiliência, governança e dos modos de execução |
+| `tests/metrics/` | testes do script de métrica |
+| `metrics/` | o script `coupling.py`, e `metrics/results/` com CSV e gráfico das três medições |
+| `tools/compare_models.py` | compara `large` e `mini` nas quatro tarefas (evidência do ADR 0005) |
+| `docs/adr/`, `docs/refactoring-plan.md` | decisões e plano de refatoração |
+
+O `tools/compare_models.py` chama o provider simulado direto (`localhost:8090`), com as chaves `FAKE_*` do ambiente ou do `.env`, e leva cerca de 4 minutos:
+
+```bash
+curl -s -o /dev/null -X POST localhost:8090/admin/reset && python tools/compare_models.py
+```
 
 ### Testes de caracterização
 
@@ -257,6 +298,24 @@ Os testes do script usam o `pytest` de `tests/requirements.txt`:
 python -m pytest tests/metrics -q
 ```
 
+## Métrica
+
+A mesma régua e o mesmo script (`metrics/coupling.py`) mediram `app/helpdesk/` nas três versões. Cada módulo `.py` é um componente; Ca é quantos componentes o importam, Ce é quantos ele importa, I = Ce / (Ce + Ca), A é a fração de classes abstratas (as que herdam direto de `Protocol` ou `ABC`) e D = |A + I − 1|. A **zona de dor** é A < 0,5, I < 0,5 e D ≥ 0,5: o componente concreto do qual muita gente depende. A **zona de inutilidade** é A > 0,5, I > 0,5 e D ≥ 0,5: o componente abstrato que ninguém usa. Em cada gráfico (abstração × instabilidade) a Main Sequence é a reta A + I = 1, e as duas zonas aparecem sombreadas. Os valores abaixo vêm só dos três CSVs versionados em `metrics/results/`.
+
+| Medição | CSV | Gráfico |
+|---|---|---|
+| `v1-coupled` | `metrics/results/v1-coupled.csv` | ![A × I da v1-coupled](metrics/results/v1-coupled.svg) |
+| `v2-decoupled` | `metrics/results/v2-decoupled.csv` | ![A × I da v2-decoupled](metrics/results/v2-decoupled.svg) |
+| `main` | `metrics/results/main.csv` | ![A × I da main](metrics/results/main.svg) |
+
+**`v1-coupled` (9 componentes).** `config` (Ca 6, Ce 0, I 0,00, D 1,00), `llm` (Ca 4, Ce 1, I 0,20, D 0,80) e `schemas` (Ca 5, Ce 0, I 0,00, D 1,00) estão na zona de dor. As quatro features importam `config` e `llm` direto, e por isso têm Ce 3 (`classification`, `extraction`, `suggestion`) ou 4 (`report`). `config` guarda os nomes físicos dos modelos, as chaves e as URLs dos providers, e `llm` cria os clientes dos providers: tudo concreto, e com todas as features dependendo deles.
+
+**`v2-decoupled` (9 componentes).** `config` e `llm` deixam de existir. Entra `ports` (A 1,00, Ca 6, I 0,00, D 0,00), com as interfaces `LanguageModel` e `TicketSource` (`Protocol`), e entra `gateway` (Ca 1, Ce 1, I 0,50, D 0,50), o adaptador que implementa `LanguageModel` falando com o gateway. A configuração é lida em `main` e entregue a quem precisa. As features passam a depender só de `ports` e `schemas` (Ce 2), e o I delas cai de 0,75–0,80 para 0,67. O D delas sobe de 0,20–0,25 para 0,33: não é regressão, porque com A = 0,00 um I menor afasta a feature da Main Sequence, e as duas dependências que restaram são as que o desenho pede (a porta e os tipos de valor). Só `schemas` fica na zona de dor.
+
+**`main` (10 componentes).** O único componente novo é `jobs` (Ca 1, Ce 2, I 0,67, D 0,33), o adaptador da fila da F3. `ports` ganha a porta `ReportJobs` e a exceção `LanguageModelUnavailable` (A 1,00 para 0,75: três portas em quatro classes), passa a importar `schemas` (Ce 0 para 1) e a ser importada por mais componentes (Ca 6 para 8). `schemas` sobe de Ca 5 para 7 porque `ports` e `jobs` usam os tipos do relatório. Só `schemas` fica na zona de dor, e a zona de inutilidade está vazia (o único componente com A > 0,5 é `ports`, com I 0,11).
+
+**Exceção declarada.** `schemas` (modelos Pydantic de entrada e saída, sem nenhuma dependência: Ce 0) é estável por natureza: os contratos de entrada e saída das features são fixos pelo enunciado, e abstrair um dado não o torna mais fácil de mudar. É a única exceção. O componente que chama o gateway (`gateway`) e os componentes das features (`classification`, `suggestion`, `report`, `extraction`) nunca são exceção, e nenhum deles está na zona de dor. Um adaptador que herda da porta (`gateway`, `jobs`, `tickets`) tem A = 0,00 pela régua, que só conta a base direta; a abstração está em `ports`. A leitura completa da régua e a justificativa da exceção estão no [ADR 0007](docs/adr/0007-leitura-da-metrica-de-acoplamento-e-excecoes.md). Os comandos para remedir estão em "Como rodar", subseção "Métrica de acoplamento".
+
 ## Tabela de capacidades
 
 A aplicação só conhece os quatro nomes lógicos da primeira coluna. Os modelos físicos, os timeouts e os retries moram em `gateway/config.yaml`. As chaves dos providers não estão nesse arquivo: ele só referencia `os.environ/FAKE_OPENAI_KEY` e `os.environ/FAKE_ANTHROPIC_KEY`. Os valores vêm do `.env` e chegam ao serviço `gateway` (e ao próprio `provider-fake`, que as valida), nunca ao serviço `app`. Cada capacidade é uma cadeia de destinos: primário, fallback técnico (o `large` equivalente do outro provider) e, quando a feature aceita uma resposta pior, o modelo fraco (`mini`).
@@ -305,19 +364,19 @@ O que cada feature devolve pela borda (`localhost:8000`) quando não há `large`
 Outros casos:
 
 - Quando o gateway recusa a chave da própria aplicação (orçamento ou limite de requisições): a F1 e a F4 respondem `429` `{"detail": "Limite de uso de IA da aplicação atingido"}`; a F2 responde `200` com só `event: error` e esse texto em `message` (o `200` já saiu quando a recusa chega); na F3 o pedido já foi aceito, e o status chega a `failed` com esse texto em `reason`. Um `429` do provider não é isso: com a cadeia inteira em `error_429`, é falta de modelo (`503` na F1 e na F4; `event: error` de falta de modelo na F2; `failed` com o motivo de falta de modelo na F3).
-- Outros erros `4xx` do gateway (por exemplo, uma chave inválida) continuam como na v1: `500`.
+- Outros erros `4xx` do gateway (por exemplo, uma chave inválida) não são falta de modelo nem limite de uso, e cada feature os trata à sua maneira: a F1 e a F4 respondem `500` (como na v1); a F2 responde `200` com `event: error` e `A geração foi interrompida` (o `200` já saiu); na F3 o status chega a `failed` com `reason` `Falha interna ao gerar o relatório`. O erro fica registrado no log do `app`.
 
-Limites conhecidos:
+Limites conhecidos. Os tempos citados são medidos nesta máquina pela borda (`localhost:8000`). O antivírus do computador em que medimos (o Web Anti-Virus do Kaspersky, que monitora a porta 8000) segura cerca de 1 s só nas respostas em streaming, como a da F2; as respostas com `Content-Length` (F1, F4, F3 e `/health`) não atrasam. Os tempos da F2 já incluem esse atraso, então numa máquina sem ele ficam cerca de 1 s menores:
 
 - A F2 longa e a F3 do mês inteiro deixam de ser limite: o texto da F2 chega aos poucos, e o relatório da F3 não prende a conexão da borda. Nenhum cenário de falha termina em `504` da borda.
-- F2 com o primário em `timeout`: o primeiro trecho vem do outro provider em cerca de 6 s (medido: 5,9 s). Com os dois `large` em `timeout`, o primeiro trecho vem do `mini` em cerca de 10,4 s (medido: 10,36 s). Com os dois providers em `timeout`: `200` com só `event: error` de falta de modelo em cerca de 15 s (medido: 15,12 s).
+- F2 com o primário em `timeout`: o primeiro trecho vem do outro provider em cerca de 6 s (medido: 5,96 s). Com os dois `large` em `timeout`, o primeiro trecho vem do `mini` em cerca de 10,4 s (medido: 10,38 s). Com os dois providers em `timeout`: `200` com só `event: error` de falta de modelo em cerca de 15 s (medido: 15,15 s).
 - F2 com os dois `large` lentos (`slow`): o primeiro trecho vem do `openai/gpt-fake-mini` em cerca de 10,4 s (medido pela borda: 10,40 s; o texto completa em 12,40 s), e `/admin/calls` mostra as duas chamadas aos `large` cortadas aos 5 s e a do `mini` com sucesso. Com a lentidão só na leitura do stream (o provider manda o `200` e demora a mandar o texto), o LiteLLM v1.102.1 avança um único destino da lista de fallbacks. Por isso a cadeia da F2 é encadeada em `gateway/config.yaml`, um passo por grupo (`helpdesk-suggest` cai em `helpdesk-suggest-alt`, que cai em `helpdesk-suggest-weak`), e não uma lista `[alt, weak]`. A ordem e o número de tentativas por destino são os mesmos da Tabela de capacidades.
 - F2 depois do primeiro trecho: não há troca de destino. Uma falha no meio do texto termina o stream com `event: error` e `A geração foi interrompida`, e o cliente fica com o texto parcial.
 - F2 com falta de modelo ou limite de uso: `200` com `event: error`, não mais `503` nem `429` em JSON. O motivo é a rota devolver os headers antes do primeiro trecho, quando ainda não se sabe se o modelo vai responder.
 - F3 com o primário em `timeout`, um lote: `done` em cerca de 25 s (medido: 25,30 s). Com os dois `large` em `timeout`, um lote termina em `done` pelo `mini` em cerca de 33 s (medido: 33,06 s). Com os dois providers em `error_500`, `failed` em cerca de 6,5 s (medido: 6,4 s a 6,6 s com um pedido); em `timeout`, em cerca de 46 s.
 - F3 faz um relatório por vez, com um só trabalhador. Os pedidos seguintes ficam em `{"state": "pending"}` até a vez deles. Se o relatório em andamento falha por falta de modelo ou por limite de uso, os que estavam na fila falham junto, na hora, com o mesmo `reason`; um pedido feito depois disso começa do zero e pode ter sucesso (a fila não fica envenenada).
 - F3 guarda os relatórios na memória do processo do `app`. Reiniciar o `app` perde os pedidos em andamento e os relatórios prontos (`404`). Isso está fora de escopo, assim como cancelar a geração no provider e persistir relatórios. Eles não expiram: ficam na memória até o `app` reiniciar.
-- F1 e F4 não mudaram. Com os dois `large` em `timeout`, F1 responde pelo `claude-fake-mini` em cerca de 9,5 s (medido: 9,45 s) e F4 devolve o `503` em cerca de 10 s (medido: 10,10 s). Com o primário da F1 em `timeout`, F1 responde com sucesso em cerca de 5,6 s (medido: 5,64 s). Com os três destinos da F1 em `timeout` (os dois providers inteiros), a F1 devolve o `503` em 13,61 s, abaixo de 15 s (medido).
+- F1 e F4 não mudaram. Com os dois `large` em `timeout`, F1 responde pelo `claude-fake-mini` em cerca de 9,5 s (medido: 9,47 s) e F4 devolve o `503` em cerca de 10 s (medido: 10,12 s). Com o primário da F1 em `timeout`, F1 responde com sucesso em cerca de 5,6 s (medido: 5,64 s). Com os três destinos da F1 em `timeout` (os dois providers inteiros), a F1 devolve o `503` em 13,61 s, abaixo de 15 s (medido).
 
 ## Fluxos
 
@@ -362,12 +421,12 @@ data: {"ticket_id": "TK-00042"}
 A resposta completa tem cerca de 600 trechos e leva cerca de 16 s. Para medir o primeiro trecho pela borda:
 
 ```bash
-START=$(python3 -c 'import time; print(time.time())')
+START=$(python -c 'import time; print(time.time())')
 curl -sN -X POST localhost:8000/tickets/reply-suggestion -H "Content-Type: application/json" -d "$TICKET" \
-  | python3 -c 'import sys, time; next(l for l in sys.stdin if l.strip()); print(f"primeira linha em {time.time() - float(sys.argv[1]):.2f} s")' "$START"
+  | python -c 'import sys, time; next(l for l in sys.stdin if l.strip()); print(f"primeira linha em {time.time() - float(sys.argv[1]):.2f} s")' "$START"
 ```
 
-O primeiro trecho aparece em cerca de 1,1 s, bem antes da metade do tempo total. A rota devolve o `200` e os headers na hora, antes de o modelo gerar qualquer texto, com `X-Accel-Buffering: no` para a borda repassar cada trecho sem acumular. Na máquina em que medimos, um antivírus que inspeciona HTTP no computador (o Web Anti-Virus do Kaspersky, que monitora a porta 8000) segura cerca de 1 s da resposta. Essa espera acontece enquanto o modelo gera, e o primeiro trecho continua abaixo de 1,5 s: cerca de 1,1 s com o antivírus e cerca de 0,85 s sem ele (a mesma borda numa porta que ele não inspeciona).
+O primeiro trecho aparece em cerca de 1 s, bem antes da metade do tempo total. A rota devolve o `200` e os headers na hora, antes de o modelo gerar qualquer texto, com `X-Accel-Buffering: no` para a borda repassar cada trecho sem acumular. Na máquina em que medimos, um antivírus que inspeciona HTTP no computador (o Web Anti-Virus do Kaspersky, que monitora a porta 8000) segura cerca de 1 s só das respostas em streaming, como esta (as respostas com `Content-Length`, como as da F1, da F4 e da F3, não atrasam). Com esse atraso, o primeiro trecho continua abaixo de 1,5 s: cerca de 1,05 s com o antivírus e cerca de 0,85 s sem ele (a mesma borda numa porta que ele não inspeciona). Os tempos desta seção são medidos aqui, e o corretor pode ver valores um pouco diferentes.
 
 Falhas de modelo viram um evento `error`, e o stream termina logo depois do evento. O `200` já foi enviado, então não há outro status para devolver:
 
@@ -416,7 +475,7 @@ ID=${LOCATION##*/}
 curl -s "localhost:8000/reports/topics/$ID" | head -c 300
 ```
 
-O primeiro comando mostra o `303` e o `Location`; o segundo devolve `200` com `{"start": "2026-08-01", "end": "2026-08-31", "total_tickets": 5000, "topics": [...]}`. O mês inteiro leva cerca de 336 s (5,6 min, medido) e faz 34 chamadas `topics` ao provider, todas visíveis em `/admin/calls`:
+O primeiro comando mostra o `303` e o `Location`; o segundo devolve `200` com `{"start": "2026-08-01", "end": "2026-08-31", "total_tickets": 5000, "topics": [...]}`. O mês inteiro leva cerca de 335 s (5,6 min, medido) e faz 34 chamadas `topics` ao provider, todas visíveis em `/admin/calls`:
 
 ```bash
 curl -s "localhost:8090/admin/calls?last=5000" | grep -o '"task":"topics"' | wc -l
@@ -427,7 +486,7 @@ Campos novos do contrato da F3:
 | Resposta | Corpo |
 |---|---|
 | `POST /reports/topics` | `202`, sem corpo, com `Location` e `Retry-After: 5`. Data inválida ou início depois do fim: `422`, antes de enfileirar |
-| status, na fila | `200` `{"state": "pending"}`, com `Retry-After: 5` |
+| status, na fila | `200` `{"state": "pending"}`, com `Retry-After: 5` (também nos cerca de 50 ms depois de o trabalhador pegar o pedido, enquanto lê os tickets do período) |
 | status, rodando | `200` `{"state": "running", "progress": "<processados>/<total>"}`, com `Retry-After: 5` |
 | status, falhou | `200` `{"state": "failed", "reason": "<motivo>"}` |
 | status, pronto | `303` com `Location: /reports/topics/<id>` |
@@ -523,3 +582,19 @@ echo "chamadas depois da recusa: $(contar)"
 Esperado: a 1a chamada devolve `200` e o total sobe em 1 (de 1 para 2, seguindo o bloco anterior). A 2a devolve `429` com `error.type` `throttling_error` e o header `retry-after: 60`, e o total não muda.
 
 Quando é a chave da aplicação que atinge o teto, o texto da recusa é o mesmo em todas as features, mas só a F1 e a F4 o devolvem como `429` pela borda; a F2 e a F3 o entregam como `event: error` e como `reason` (ver "Outros casos" na tabela de fallback). As chaves de demonstração são recriadas a cada `docker compose up` (ou com `docker compose run --rm gateway-keys`), sempre com gasto zero.
+
+## Mapa de decisões
+
+Um ADR por decisão, em `docs/adr/`. Cada um traz contexto, opções consideradas, decisão, consequências e a evidência (comandos que se executam pela borda ou pelo `/admin/calls`).
+
+| ADR | Nível | Resumo |
+|---|---|---|
+| [0001](docs/adr/0001-teto-mensal-de-gasto-com-ia.md) | corporativa | Teto de US$ 20 por 30 dias na chave da aplicação, imposto pelo gateway antes do provider |
+| [0002](docs/adr/0002-gateway-litellm-self-hosted-na-frente-dos-providers.md) | solução | LiteLLM self-hosted entre a aplicação e os dois providers; só a aplicação fala com ele |
+| [0003](docs/adr/0003-capacidades-logicas-e-mapeamento-para-modelos-fisicos.md) | solução | Quatro capacidades lógicas, cada uma com primário, `-alt` e `-weak`, mapeadas para modelos físicos só no gateway |
+| [0004](docs/adr/0004-modo-de-execucao-por-feature.md) | solução | F1 e F4 síncronas, F2 em streaming, F3 assíncrona, cada uma pela pergunta da árvore de decisão |
+| [0005](docs/adr/0005-fallback-tecnico-e-com-modelo-fraco-timeouts-e-retries.md) | solução | Fallback técnico, modelo fraco por feature (F4 sem ele), timeouts e retries, com a evidência `large` × `mini` |
+| [0006](docs/adr/0006-governanca-de-chaves-orcamentos-e-limites.md) | solução | Chaves virtuais com orçamento e limite de requisições, e como cada feature devolve a recusa |
+| [0007](docs/adr/0007-leitura-da-metrica-de-acoplamento-e-excecoes.md) | software | Régua fixa da métrica de acoplamento, zonas e a exceção declarada (`schemas`) |
+| [0008](docs/adr/0008-banco-do-gateway-com-volume-nomeado.md) | solução | Banco do gateway (`gateway-db`) com volume nomeado, para o gasto sobreviver a `down` e `up` |
+| [0009](docs/adr/0009-criacao-das-chaves-sem-passo-manual.md) | software | Serviço `gateway-keys`, de execução única, que cria e converge as chaves sem passo manual |
