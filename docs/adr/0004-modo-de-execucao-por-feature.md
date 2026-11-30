@@ -53,11 +53,11 @@ Um modo por feature, escolhido pela pergunta da árvore que o contrato responde.
 - **Pergunta que decidiu:** "alguém está esperando agora?" Sim, e "é consumível aos poucos?" também: quem lê começa pelo início. Síncrono deixaria 16 s de tela parada e passaria dos 30 s da borda em qualquer lentidão; assíncrono tiraria o texto da frente do atendente, que está esperando agora.
 - **O que o streaming muda e o que não muda:** a espera percebida cai de 16 s para cerca de 1,1 s (o primeiro trecho). A conexão continua aberta pelos mesmos cerca de 16 s, e o estado de erro passa a viajar dentro do fluxo.
 - **Comportamento implementado:** `POST /tickets/reply-suggestion` devolve `200` com `Content-Type: text/event-stream`, um evento `data: {"chunk": ...}` por trecho e, ao final, `event: end` com o `ticket_id`.
-  - **Headers na hora:** o `200` sai antes do primeiro trecho (o modelo é chamado já dentro do fluxo). Motivo medido: o antivírus do host (Kaspersky, que inspeciona HTTP na porta 8000 desta máquina) segura cerca de 1 s da resposta a partir do primeiro byte. Com os headers depois do primeiro trecho, o primeiro trecho chegava em 1,85 s pela borda, acima do limite de 1,5 s; com os headers na hora, essa espera corre enquanto o modelo gera e o primeiro trecho chega em cerca de 1,1 s (cerca de 0,85 s numa borda idêntica sem inspeção).
+  - **Headers na hora:** o `200` sai antes do primeiro trecho (o modelo é chamado já dentro do fluxo). Motivo medido: o antivírus do host (Kaspersky, que inspeciona HTTP na porta 8000 desta máquina) segura cerca de 1 s das respostas em streaming (*chunked*, como o SSE) a partir do primeiro byte; respostas com `Content-Length` (F1, F4, `202` da F3) não são atrasadas. Com os headers depois do primeiro trecho, o primeiro trecho chegava em 1,85 s pela borda, acima do limite de 1,5 s; com os headers na hora, essa espera corre enquanto o modelo gera e o primeiro trecho chega em cerca de 1,1 s (cerca de 0,85 s numa borda idêntica sem inspeção).
   - **Falha antes do primeiro trecho** (nenhum modelo responde, ou a chave da aplicação foi recusada): como o `200` já saiu, o contrato é só um `event: error` com `message` (`Sugestão indisponível: nenhum modelo disponível no momento` ou `Limite de uso de IA da aplicação atingido`), sem nenhum `chunk`, e o stream termina. Isso troca o `503`/`429` em JSON pela uniformidade do fluxo; o custo é aceito e está no README.
   - **Falha depois do primeiro trecho** (`midstream_error`): os trechos já enviados ficam, o último evento é `event: error` com `A geração foi interrompida`, e o stream termina. Não há troca de destino depois do primeiro trecho (o gateway só troca antes dele).
   - **O que impede o acúmulo:** a rota manda `X-Accel-Buffering: no` e `Cache-Control: no-cache`. O nginx consome `X-Accel-Buffering`, então o cliente na porta 8000 não o vê; a prova de que nada acumula é o primeiro trecho chegar muito antes do fim (ver Evidência).
-- **Por acaso?** O requisito "primeiro trecho em até 1,5 s" tem margem fina: cerca de 1,1 s medido pela porta 8000 desta máquina. Sem a decisão dos headers na hora ele falhava nesta máquina por causa do antivírus, e o gateway sozinho leva 1,17 s a 1,30 s até o primeiro trecho. A margem existe porque o provider simulado gera o primeiro token rápido, não por folga estrutural.
+- **Por acaso?** O requisito "primeiro trecho em até 1,5 s" tem margem fina: cerca de 1,1 s medido pela porta 8000 desta máquina. Sem a decisão dos headers na hora ele falhava nesta máquina por causa do antivírus. A margem existe porque o provider simulado gera o primeiro token rápido, não por folga estrutural.
 
 ### F3 Relatório de temas: assíncrono (Request-Reply)
 
@@ -90,7 +90,7 @@ Um modo por feature, escolhido pela pergunta da árvore que o contrato responde.
 
 ## Evidência
 
-Tudo pela borda (`localhost:8000`), com o stack no ar (`docker compose up -d --build --wait`). Os tempos pela porta 8000 incluem cerca de 1 s do antivírus do host, que inspeciona HTTP nessa porta (medidos aqui; num ambiente sem inspeção, valem cerca de 1 s a menos em cada resposta). Preparação (funções usadas abaixo; o corpo de cada comando usa só ASCII, como no README):
+Tudo pela borda (`localhost:8000`), com o stack no ar (`docker compose up -d --build --wait`). Só os tempos da F2 (streaming) pela porta 8000 incluem cerca de 1 s do antivírus do host, que segura respostas *chunked* nessa porta (medido aqui; num ambiente sem inspeção valem cerca de 1 s a menos). As respostas com `Content-Length` (F1, F4, `202` e status da F3) não carregam esse atraso. Preparação (funções usadas abaixo; o corpo de cada comando usa só ASCII, como no README):
 
 ```bash
 TICKET='{"ticket_id": "TK-00042", "text": "Meu pedido #481516 ainda nao chegou, entrega atrasada, urgente"}'
@@ -148,7 +148,7 @@ calls 6
 reset
 ```
 
-Observado: `HTTP/1.1 200 OK`, `Content-Type: text/event-stream; charset=utf-8` e, no corpo, só `event: error` com `data: {"ticket_id": "TK-00042", "message": "Sugestão indisponível: nenhum modelo disponível no momento"}`, sem nenhum `chunk`, em 8,24 s nesta máquina (cerca de 1 s do antivírus). `/admin/calls` mostra 6 chamadas, todas `500`: 2 em `claude-fake-large`, 2 em `gpt-fake-large` e 2 em `gpt-fake-mini` (ADR 0005).
+Observado: `HTTP/1.1 200 OK`, `Content-Type: text/event-stream; charset=utf-8` e, no corpo, só `event: error` com `data: {"ticket_id": "TK-00042", "message": "Sugestão indisponível: nenhum modelo disponível no momento"}`, sem nenhum `chunk`, em 8,24 s nesta máquina (inclui cerca de 1 s que o antivírus acrescenta ao streaming). `/admin/calls` mostra 6 chamadas, todas `500`: 2 em `claude-fake-large`, 2 em `gpt-fake-large` e 2 em `gpt-fake-mini` (ADR 0005).
 
 **F2: falha no meio (`midstream_error`).**
 
@@ -199,7 +199,7 @@ calls 12
 reset
 ```
 
-Observado: os dois pedidos terminam em `{"state":"failed","reason":"Relatório indisponível: nenhum modelo disponível no momento"}`, ambos a 9 s do primeiro pedido (medição em segundos inteiros, nesta máquina, com cerca de 1 s do antivírus por resposta; uma medição anterior, com leitura mais fina, deu 7,2 s e 7,4 s). `/admin/calls` tem só 6 chamadas `topics`, todas `500` (2 por destino: `claude-fake-large`, `gpt-fake-large`, `gpt-fake-mini`): o pedido da fila falhou na hora, sem chamar o provider de novo.
+Observado: os dois pedidos terminam em `{"state":"failed","reason":"Relatório indisponível: nenhum modelo disponível no momento"}`, ambos a 9 s do primeiro pedido (medição em segundos inteiros, nesta máquina, a diferença para os 7,2 s e 7,4 s de uma medição anterior, com leitura mais fina, vem do `sleep 1` do laço e de o `date +%s` contar segundos inteiros, não do antivírus). `/admin/calls` tem só 6 chamadas `topics`, todas `500` (2 por destino: `claude-fake-large`, `gpt-fake-large`, `gpt-fake-mini`): o pedido da fila falhou na hora, sem chamar o provider de novo.
 
 **F3: o mês inteiro, de ponta a ponta.** Provider em modo normal; o `202` sai na hora e o relatório chega a `done` em cerca de 5,6 min:
 

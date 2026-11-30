@@ -103,7 +103,7 @@ A rota devolve o `200` antes de o modelo gerar o primeiro trecho (ADR 0004). Por
 
 ## Evidência
 
-O provider simulado em modo normal no começo e no fim de cada bloco. Os tempos pela porta 8000 incluem cerca de 1 s do antivírus do host (medidos aqui). Preparação (a mesma do ADR 0004; o `f2` é o da evidência dela):
+O provider simulado em modo normal no começo e no fim de cada bloco. Só o tempo do primeiro trecho da F2 pela porta 8000 inclui cerca de 1 s do antivírus do host, que segura respostas em streaming (medido aqui); as respostas com `Content-Length` (F1, F4, F3) não são atrasadas. Preparação (a mesma do ADR 0004; o `f2` é o da evidência dela):
 
 ```bash
 TICKET='{"ticket_id": "TK-00042", "text": "Meu pedido #481516 ainda nao chegou, entrega atrasada, urgente"}'
