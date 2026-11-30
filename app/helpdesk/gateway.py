@@ -22,7 +22,7 @@ def _is_key_refusal(error: APIStatusError) -> bool:
 
 class GatewayLanguageModel(LanguageModel):
     def __init__(self, base_url: str, api_key: str):
-        # Sem retries aqui: o gateway já faz as tentativas (2 por destino em 5xx e 429, 1 em timeout, conforme
+        # Sem retries aqui: o gateway já faz as tentativas (2 por destino em 500/503 e 429, 1 em timeout, conforme
         # gateway/config.yaml), e as duas camadas se multiplicariam (docs/refactoring-plan.md, Revisões).
         # O timeout de 28 s fica abaixo dos 30 s da borda. A cadeia da F3 com o primário em timeout cabe (15 s mais
         # cerca de 10 s no outro provider); a da F2 não cabe até a fase do streaming (25 s mais cerca de 16 s): 503.

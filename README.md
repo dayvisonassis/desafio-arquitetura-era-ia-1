@@ -239,7 +239,7 @@ python -m pytest tests/metrics -q
 
 ## Tabela de capacidades
 
-A aplicação só conhece os quatro nomes lógicos da primeira coluna. Os modelos físicos, os timeouts e os retries moram em `gateway/config.yaml`. As chaves dos providers não estão nesse arquivo: ele só referencia `os.environ/FAKE_OPENAI_KEY` e `os.environ/FAKE_ANTHROPIC_KEY`. Os valores vêm do `.env` e chegam apenas ao serviço `gateway`, nunca ao serviço `app`. Cada capacidade é uma cadeia de destinos: primário, fallback técnico (o `large` equivalente do outro provider) e, quando a feature aceita uma resposta pior, o modelo fraco (`mini`).
+A aplicação só conhece os quatro nomes lógicos da primeira coluna. Os modelos físicos, os timeouts e os retries moram em `gateway/config.yaml`. As chaves dos providers não estão nesse arquivo: ele só referencia `os.environ/FAKE_OPENAI_KEY` e `os.environ/FAKE_ANTHROPIC_KEY`. Os valores vêm do `.env` e chegam ao serviço `gateway` (e ao próprio `provider-fake`, que as valida), nunca ao serviço `app`. Cada capacidade é uma cadeia de destinos: primário, fallback técnico (o `large` equivalente do outro provider) e, quando a feature aceita uma resposta pior, o modelo fraco (`mini`).
 
 | Capacidade lógica | Feature | Modelo primário | Fallback técnico | Política com modelo fraco | Tentativas por destino |
 |---|---|---|---|---|---|
@@ -291,6 +291,8 @@ Outros casos:
 
 Trocar o modelo físico de uma capacidade muda só a configuração do gateway. A aplicação não é reconstruída nem reiniciada.
 
+Antes de começar, rode `docker compose ps app` e anote a coluna `STATUS` (por exemplo, `Up 5 minutes`), para comparar no fim.
+
 1. Em `gateway/config.yaml`, no bloco da capacidade (por exemplo, `model_name: helpdesk-classify`), troque o campo `model` (por exemplo, `openai/gpt-fake-large` por `openai/gpt-fake-mini`). Troque também `input_cost_per_token` e `output_cost_per_token` do bloco para os preços do novo modelo (tabela de `provider-fake/README.md`; no exemplo, `0.00000015` e `0.0000006`), senão o orçamento das chaves é cobrado pelo preço do modelo antigo. Se o novo modelo for de outro provider, troque também `api_base` e `api_key` do bloco.
 2. Reinicie só o gateway e espere ele ficar saudável. A aplicação não faz retry, então uma chamada feita durante o reinício falha:
 
@@ -309,8 +311,6 @@ curl -s "localhost:8090/admin/calls?last=1"
 ```
 
 O campo `model` da chamada mostra o modelo novo. `docker compose ps app` mostra o mesmo tempo de vida de antes: a aplicação não foi tocada.
-
-Antes do passo 1, rode `docker compose ps app` e anote a coluna `STATUS` (por exemplo, `Up 5 minutes`), para comparar no fim.
 
 Para desfazer a troca e deixar o ambiente como estava:
 
