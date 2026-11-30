@@ -185,6 +185,8 @@ docker compose up -d --build --wait
 curl -s localhost:8000/health
 ```
 
+O gasto da chave da aplicação fica no volume `gateway-db-data` (banco do gateway) e sobrevive a `docker compose down` e `up`, junto com a janela do teto mensal. `docker compose down -v` apaga o volume e zera gasto e chaves (útil se o teto for atingido em desenvolvimento).
+
 ### Testes de caracterização
 
 Exigem Python 3.11+ e o compose no ar (passo acima). Recomendamos rodar dentro de um ambiente virtual:

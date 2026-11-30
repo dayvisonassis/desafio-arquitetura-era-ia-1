@@ -1,5 +1,6 @@
 """Converge as chaves virtuais do gateway: a da aplicação e as duas de demonstração. Só biblioteca padrão."""
 
+import hashlib
 import json
 import os
 import sys
@@ -65,10 +66,24 @@ def wait_for_gateway() -> None:
     fail(f"O gateway não respondeu em {WAIT_SECONDS} s em {GATEWAY_URL}/health/liveliness.")
 
 
+def find_key(key: str) -> dict | None:
+    # /key/list filtrado pelo hash da chave responde 200 com lista vazia quando ela não existe
+    # (o /key/info deixa traceback no log do gateway nesse caso).
+    query = urllib.parse.urlencode({"key_hash": hashlib.sha256(key.encode("utf-8")).hexdigest(), "return_full_object": "true"})
+    status, text = request("GET", f"/key/list?{query}")
+    if status != 200:
+        fail(f"Falha ao consultar a chave no gateway (HTTP {status}): {text}")
+    try:
+        keys = json.loads(text)["keys"]
+    except (ValueError, KeyError, TypeError):
+        fail(f"Resposta inesperada do gateway ao consultar a chave: {text}")
+    if not isinstance(keys, list) or len(keys) > 1 or any(not isinstance(item, dict) for item in keys):
+        fail(f"Resposta inesperada do gateway ao consultar a chave: {text}")
+    return keys[0] if keys else None
+
+
 def key_exists(key: str) -> bool:
-    query = urllib.parse.urlencode({"key": key})
-    status, _ = request("GET", f"/key/info?{query}")
-    return status == 200
+    return find_key(key) is not None
 
 
 def generate(key: str, spec: dict) -> None:
@@ -78,8 +93,13 @@ def generate(key: str, spec: dict) -> None:
 
 
 def converge_app_key() -> None:
-    if key_exists(APP_KEY):
-        status, text = request("POST", "/key/update", {"key": APP_KEY, **APP_SPEC})
+    current = find_key(APP_KEY)
+    if current is not None:
+        spec = dict(APP_SPEC)
+        # Reenviar budget_duration recalcula budget_reset_at (a janela recomeça): só quando o valor mudou.
+        if current.get("budget_duration") == APP_SPEC["budget_duration"]:
+            del spec["budget_duration"]
+        status, text = request("POST", "/key/update", {"key": APP_KEY, **spec})
         if status != 200:
             fail(f"Falha ao atualizar a chave '{APP_SPEC['key_alias']}' (HTTP {status}): {text}")
         print("Chave da aplicação já existia: limites atualizados, gasto preservado.")
