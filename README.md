@@ -378,7 +378,10 @@ Entrada inválida continua `422` em JSON, porque a validação acontece antes do
 
 O pedido não espera o relatório. A resposta é um `202` sem corpo, com o endereço do status (`Location`) e o intervalo sugerido para consultar (`Retry-After`):
 
+O primeiro comando zera o registro do provider e o volta ao modo normal, para a contagem de chamadas `topics` no fim valer só para este relatório:
+
 ```bash
+curl -s -X POST localhost:8090/admin/reset
 RESP=$(curl -s -i -X POST localhost:8000/reports/topics -H "Content-Type: application/json" \
   -d '{"start": "2026-08-01", "end": "2026-08-31"}')
 echo "$RESP"
@@ -476,7 +479,7 @@ Espere o gateway ficar `(healthy)` e repita a chamada do passo 3: o campo `model
 
 ## Roteiro de governança
 
-A chave da aplicação (`HELPDESK_GATEWAY_KEY`) tem orçamento de US$ 20 por 30 dias (o gateway alinha a janela ao dia 1 do mês, então a primeira janela pode ser parcial) e limite de 120 requisições por minuto. Quando um dos dois é atingido, a aplicação responde `429` `{"detail": "Limite de uso de IA da aplicação atingido"}` pela borda.
+A chave da aplicação (`HELPDESK_GATEWAY_KEY`) tem orçamento de US$ 20 por 30 dias (o gateway alinha a janela ao dia 1 do mês, então a primeira janela pode ser parcial) e limite de 120 requisições por minuto. Quando um dos dois é atingido, a F1 e a F4 respondem `429` `{"detail": "Limite de uso de IA da aplicação atingido"}` pela borda; a F2 responde `200` com só `event: error` e esse texto, e a F3 aceita o pedido (`202`) e o status chega a `failed` com esse texto em `reason` (ver "Outros casos" na tabela de fallback).
 
 Para demonstrar as recusas sem gastar o orçamento real, o serviço `gateway-keys` (executa a cada `docker compose up`, sem passo manual) cria duas chaves de demonstração, ambas restritas à capacidade `helpdesk-classify`:
 
@@ -518,4 +521,4 @@ echo "chamadas depois da recusa: $(contar)"
 
 Esperado: a 1a chamada devolve `200` e o total sobe em 1 (de 1 para 2, seguindo o bloco anterior). A 2a devolve `429` com `error.type` `throttling_error` e o header `retry-after: 60`, e o total não muda.
 
-O `429` pela borda, quando é a chave da aplicação que atinge o teto, tem o mesmo texto da tabela de fallback. As chaves de demonstração são recriadas a cada `docker compose up` (ou com `docker compose run --rm gateway-keys`), sempre com gasto zero.
+Quando é a chave da aplicação que atinge o teto, o texto da recusa é o mesmo em todas as features, mas só a F1 e a F4 o devolvem como `429` pela borda; a F2 e a F3 o entregam como `event: error` e como `reason` (ver "Outros casos" na tabela de fallback). As chaves de demonstração são recriadas a cada `docker compose up` (ou com `docker compose run --rm gateway-keys`), sempre com gasto zero.
