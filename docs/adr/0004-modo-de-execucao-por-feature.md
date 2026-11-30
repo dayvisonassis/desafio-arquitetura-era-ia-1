@@ -90,7 +90,7 @@ Um modo por feature, escolhido pela pergunta da árvore que o contrato responde.
 
 ## Evidência
 
-Tudo pela borda (`localhost:8000`), com o stack no ar (`docker compose up -d --build --wait`). Só os tempos da F2 (streaming) pela porta 8000 incluem cerca de 1 s do antivírus do host, que segura respostas *chunked* nessa porta (medido aqui; num ambiente sem inspeção valem cerca de 1 s a menos). As respostas com `Content-Length` (F1, F4, `202` e status da F3) não carregam esse atraso. Preparação (funções usadas abaixo; o corpo de cada comando usa só ASCII, como no README):
+Tudo pela borda (`localhost:8000`), com o stack no ar (`docker compose up -d --build --wait`). Só as respostas da F2 (streaming) pela porta 8000 sofrem o antivírus do host, que segura respostas *chunked* nessa porta (medido aqui). Essa espera acontece enquanto o modelo gera: o primeiro trecho muda cerca de 0,2 s e os cenários de timeout e `slow`, limitados pelos `stream_timeout`, não mudam; só uma resposta em streaming que falha rápido, antes do primeiro trecho, pode aparecer com até cerca de 1 s a mais. As respostas com `Content-Length` (F1, F4, `202` e status da F3) não carregam esse atraso. Preparação (funções usadas abaixo; o corpo de cada comando usa só ASCII, como no README):
 
 ```bash
 TICKET='{"ticket_id": "TK-00042", "text": "Meu pedido #481516 ainda nao chegou, entrega atrasada, urgente"}'

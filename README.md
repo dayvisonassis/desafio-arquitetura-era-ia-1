@@ -20,12 +20,21 @@ rodando o compose dela: na `main`, a aplicação chama o gateway e as dores não
 
 ```bash
 git worktree add ../v1 v1-coupled
-cp .env.example .env   # dentro de ../v1: o .env não é versionado
-docker compose up -d --build --wait   # dentro de ../v1
+cd ../v1
+cp .env.example .env   # o .env não é versionado
+docker compose up -d --build --wait
 ```
 
-Ao terminar, `docker compose down -v` dentro de `../v1`, `git worktree remove ../v1` na raiz e, na `main`,
-`docker compose up -d --build --wait` de novo. As linhas de `app/` citadas abaixo são as da tag, não as da `main`.
+Os comandos das dores rodam nesse checkout. Ao terminar, volte à raiz e suba a `main` de novo:
+
+```bash
+docker compose down -v   # ainda em ../v1
+cd -                     # volta à raiz do repositório
+git worktree remove --force ../v1
+docker compose up -d --build --wait
+```
+
+As linhas de `app/` citadas abaixo são as da tag, não as da `main`.
 
 **Como foi medido.** Ambiente subido com `cp .env.example .env && docker compose up -d --build --wait`.
 Toda requisição passou pela borda (`localhost:8000`), com o tempo medido por
@@ -254,7 +263,7 @@ Exigem o compose no ar e as dependências de `tests/requirements.txt`. Na raiz d
 python -m pytest tests/resilience -q -m "not slow"
 ```
 
-A rodada rápida tem 50 testes e leva cerca de 10 minutos (medido: 9 min 50 s). Ela está em cinco arquivos:
+A rodada rápida tem 51 testes e leva cerca de 10 minutos (medido: 9 min 50 s). Ela está em cinco arquivos:
 
 | Arquivo | O que cobre | Duração medida |
 |---|---|---|
@@ -366,7 +375,7 @@ Outros casos:
 - Quando o gateway recusa a chave da própria aplicação (orçamento ou limite de requisições): a F1 e a F4 respondem `429` `{"detail": "Limite de uso de IA da aplicação atingido"}`; a F2 responde `200` com só `event: error` e esse texto em `message` (o `200` já saiu quando a recusa chega); na F3 o pedido já foi aceito, e o status chega a `failed` com esse texto em `reason`. Um `429` do provider não é isso: com a cadeia inteira em `error_429`, é falta de modelo (`503` na F1 e na F4; `event: error` de falta de modelo na F2; `failed` com o motivo de falta de modelo na F3).
 - Outros erros `4xx` do gateway (por exemplo, uma chave inválida) não são falta de modelo nem limite de uso, e cada feature os trata à sua maneira: a F1 e a F4 respondem `500` (como na v1); a F2 responde `200` com `event: error` e `A geração foi interrompida` (o `200` já saiu); na F3 o status chega a `failed` com `reason` `Falha interna ao gerar o relatório`. O erro fica registrado no log do `app`.
 
-Limites conhecidos. Os tempos citados são medidos nesta máquina pela borda (`localhost:8000`). O antivírus do computador em que medimos (o Web Anti-Virus do Kaspersky, que monitora a porta 8000) segura cerca de 1 s só nas respostas em streaming, como a da F2; as respostas com `Content-Length` (F1, F4, F3 e `/health`) não atrasam. Os tempos da F2 já incluem esse atraso, então numa máquina sem ele ficam cerca de 1 s menores:
+Limites conhecidos. Os tempos citados são medidos nesta máquina pela borda (`localhost:8000`). O antivírus do computador em que medimos (o Web Anti-Virus do Kaspersky, que monitora a porta 8000) segura cerca de 1 s só nas respostas em streaming, como a da F2; as respostas com `Content-Length` (F1, F4, F3 e `/health`) não atrasam. Essa espera acontece enquanto o modelo gera, então quase não muda os tempos da F2: o primeiro trecho muda cerca de 0,2 s, e nos cenários de timeout e `slow` o tempo é o dos `stream_timeout` de 5 s por destino, igual com ou sem antivírus. Só uma resposta que falha rápido, antes do primeiro trecho, pode aparecer com até cerca de 1 s a mais:
 
 - A F2 longa e a F3 do mês inteiro deixam de ser limite: o texto da F2 chega aos poucos, e o relatório da F3 não prende a conexão da borda. Nenhum cenário de falha termina em `504` da borda.
 - F2 com o primário em `timeout`: o primeiro trecho vem do outro provider em cerca de 6 s (medido: 5,96 s). Com os dois `large` em `timeout`, o primeiro trecho vem do `mini` em cerca de 10,4 s (medido: 10,38 s). Com os dois providers em `timeout`: `200` com só `event: error` de falta de modelo em cerca de 15 s (medido: 15,15 s).
@@ -376,7 +385,7 @@ Limites conhecidos. Os tempos citados são medidos nesta máquina pela borda (`l
 - F3 com o primário em `timeout`, um lote: `done` em cerca de 25 s (medido: 25,30 s). Com os dois `large` em `timeout`, um lote termina em `done` pelo `mini` em cerca de 33 s (medido: 33,06 s). Com os dois providers em `error_500`, `failed` em cerca de 6,5 s (medido: 6,4 s a 6,6 s com um pedido); em `timeout`, em cerca de 46 s.
 - F3 faz um relatório por vez, com um só trabalhador. Os pedidos seguintes ficam em `{"state": "pending"}` até a vez deles. Se o relatório em andamento falha por falta de modelo ou por limite de uso, os que estavam na fila falham junto, na hora, com o mesmo `reason`; um pedido feito depois disso começa do zero e pode ter sucesso (a fila não fica envenenada).
 - F3 guarda os relatórios na memória do processo do `app`. Reiniciar o `app` perde os pedidos em andamento e os relatórios prontos (`404`). Isso está fora de escopo, assim como cancelar a geração no provider e persistir relatórios. Eles não expiram: ficam na memória até o `app` reiniciar.
-- F1 e F4 não mudaram. Com os dois `large` em `timeout`, F1 responde pelo `claude-fake-mini` em cerca de 9,5 s (medido: 9,47 s) e F4 devolve o `503` em cerca de 10 s (medido: 10,12 s). Com o primário da F1 em `timeout`, F1 responde com sucesso em cerca de 5,6 s (medido: 5,64 s). Com os três destinos da F1 em `timeout` (os dois providers inteiros), a F1 devolve o `503` em 13,61 s, abaixo de 15 s (medido).
+- F1 e F4 não mudaram. Com os dois `large` em `timeout`, F1 responde pelo `claude-fake-mini` em cerca de 9,5 s (medido: 9,45 s) e F4 devolve o `503` em cerca de 10 s (medido: 10,10 s). Com o primário da F1 em `timeout`, F1 responde com sucesso em cerca de 5,6 s (medido: 5,64 s). Com os três destinos da F1 em `timeout` (os dois providers inteiros), a F1 devolve o `503` em 13,61 s, abaixo de 15 s (medido).
 
 ## Fluxos
 
@@ -591,7 +600,7 @@ Um ADR por decisão, em `docs/adr/`. Cada um traz contexto, opções considerada
 |---|---|---|
 | [0001](docs/adr/0001-teto-mensal-de-gasto-com-ia.md) | corporativa | Teto de US$ 20 por 30 dias na chave da aplicação, imposto pelo gateway antes do provider |
 | [0002](docs/adr/0002-gateway-litellm-self-hosted-na-frente-dos-providers.md) | solução | LiteLLM self-hosted entre a aplicação e os dois providers; só a aplicação fala com ele |
-| [0003](docs/adr/0003-capacidades-logicas-e-mapeamento-para-modelos-fisicos.md) | solução | Quatro capacidades lógicas, cada uma com primário, `-alt` e `-weak`, mapeadas para modelos físicos só no gateway |
+| [0003](docs/adr/0003-capacidades-logicas-e-mapeamento-para-modelos-fisicos.md) | solução | Quatro capacidades lógicas, cada uma com primário e `-alt`, e `-weak` onde a política aceita modelo fraco (a F4 não tem), mapeadas para modelos físicos só no gateway |
 | [0004](docs/adr/0004-modo-de-execucao-por-feature.md) | solução | F1 e F4 síncronas, F2 em streaming, F3 assíncrona, cada uma pela pergunta da árvore de decisão |
 | [0005](docs/adr/0005-fallback-tecnico-e-com-modelo-fraco-timeouts-e-retries.md) | solução | Fallback técnico, modelo fraco por feature (F4 sem ele), timeouts e retries, com a evidência `large` × `mini` |
 | [0006](docs/adr/0006-governanca-de-chaves-orcamentos-e-limites.md) | solução | Chaves virtuais com orçamento e limite de requisições, e como cada feature devolve a recusa |
