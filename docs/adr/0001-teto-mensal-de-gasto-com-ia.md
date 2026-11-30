@@ -15,7 +15,7 @@ Para dimensionar o teto é preciso saber o que a feature mais cara custa. A F3 (
 | Chamadas `topics` do mês (`2026-08-01` a `2026-08-31`) | 34, todas em `claude-fake-large`, nenhuma cortada |
 | Tokens | 222.114 de entrada e 12.162 de saída |
 | Custo pelos tokens × preços (US$ 3,00 e US$ 15,00 por 1M) | US$ 0,8488 |
-| Custo pelo `spend` da chave da aplicação (`/key/info`, antes e depois) | US$ 0,8488 (5,0779 para 5,9266) |
+| Custo pelo `spend` da chave da aplicação (`/key/info`, antes e depois) | US$ 0,8488 (5,9278 para 6,7765 na última execução) |
 | Tempo até `done` | 338 s |
 
 Os dois métodos concordam. Uma classificação (F1) custa uma fração de centavo: a chamada de demonstração de orçamento mediu US$ 0,000132.
@@ -57,7 +57,7 @@ curl -s -G localhost:4000/key/info --data-urlencode "key=sk-helpdesk-app-0001" -
   | python -c 'import json,sys; i=json.load(sys.stdin)["info"]; print({k:i[k] for k in ("key_alias","max_budget","budget_duration","rpm_limit","spend","budget_reset_at")})'
 ```
 
-Observado: `max_budget` 20.0, `budget_duration` `'30d'`, `rpm_limit` 120 e `budget_reset_at` `'2026-12-01T00:00:00+00:00'`; o `spend` é o acumulado desta máquina (5,93 depois das medições deste ADR e dos testes das fases anteriores) e varia de máquina para máquina.
+Observado: `max_budget` 20.0, `budget_duration` `'30d'`, `rpm_limit` 120 e `budget_reset_at` `'2026-12-01T00:00:00+00:00'`; o `spend` é o acumulado desta máquina (5,93 numa execução, 6,78 depois do relatório do mês; acumulado das medições e dos testes) e varia de máquina para máquina.
 
 **Como o custo do relatório do mês foi medido** (leva cerca de 6 minutos; um relatório só, sem outra suíte rodando, porque há um trabalhador e dois relatórios somariam):
 
@@ -85,9 +85,9 @@ print(len(calls), "chamadas topics;", sum(c["input_tokens"] for c in calls), "to
 curl -s -X POST localhost:8090/admin/reset -o /dev/null
 ```
 
-Observado: `fim:  HTTP 303`, `spend antes: 5.077854599999999` e `spend depois: 5.926626599999999` (diferença de 0,8488), e `34 chamadas topics; 222114 tokens de entrada; 12162 de saida; US$ 0.8488`. O `sleep 25` depois do relatório cobre a janela de gravação em lote. O valor exato de tokens vem do conteúdo dos tickets e se repete; o `spend` antes e depois depende do que a chave já gastou.
+Observado: `fim:  HTTP 303`, `spend antes: 5.9277658` e `spend depois: 6.7765378` (diferença de 0,8488), e `34 chamadas topics; 222114 tokens de entrada; 12162 de saida; US$ 0.8488`. O `sleep 25` depois do relatório cobre a janela de gravação em lote. O valor exato de tokens vem do conteúdo dos tickets e se repete; o `spend` antes e depois depende do que a chave já gastou.
 
-**A recusa por orçamento, antes do provider.** O roteiro do README ("Roteiro de governança") usa uma chave de demonstração com orçamento de US$ 0,0001, para não gastar o teto real. O bloco de recusa por orçamento, executado como no README:
+**A recusa por orçamento, antes do provider.** O roteiro do README ("Roteiro de governança") usa uma chave de demonstração com orçamento de US$ 0,0001, para não gastar o teto real. O bloco de recusa por orçamento, o mesmo do roteiro do README:
 
 ```bash
 contar() { curl -s "localhost:8090/admin/calls?last=5000" | grep -o '"ts"' | wc -l; }

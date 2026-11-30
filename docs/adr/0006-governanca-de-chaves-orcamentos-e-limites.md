@@ -67,7 +67,7 @@ O limite de 120 requisições por minuto é um valor de proteção, bem acima do
 | F3 Relatório de temas | `202` no pedido; o status chega a `{"state": "failed", "reason": "Limite de uso de IA da aplicação atingido"}` na hora |
 | F4 Extrair dados | `429` `{"detail": "Limite de uso de IA da aplicação atingido"}` |
 
-Outros `4xx` do gateway (por exemplo, uma chave inválida) são defeito, não indisponibilidade, e continuam saindo como `500`.
+Outros `4xx` do gateway (por exemplo, uma chave inválida) são defeito, não indisponibilidade: na F1 e na F4 continuam saindo como `500`; na F2 a exceção é capturada dentro do stream e vira `200` com `event: error` `A geração foi interrompida` (`app/helpdesk/main.py`); na F3 o pedido chega a `failed` com `Falha interna ao gerar o relatório` (`app/helpdesk/report.py`).
 
 ## Consequências
 
@@ -77,7 +77,7 @@ Outros `4xx` do gateway (por exemplo, uma chave inválida) são defeito, não in
 
 ## Evidência
 
-Com o stack no ar, na raiz do repositório. Os blocos de recusa são os do README ("Roteiro de governança"); este ADR acrescenta a chave da aplicação e o contraste com o `429` do provider.
+Com o stack no ar, na raiz do repositório. Os blocos de recusa seguem o roteiro do README ("Roteiro de governança"); este ADR acrescenta a chave da aplicação e o contraste com o `429` do provider.
 
 **As chaves.**
 
@@ -107,12 +107,14 @@ echo "chamadas depois da recusa: $(contar)"
 
 Observado: `chamadas no inicio: 0`; na recusa por orçamento, a 1a chamada devolve `200` (total 1) e a 2a devolve `429` com `"type":"budget_exceeded"` e `Current cost: 0.00013249999999998896, Max budget: 0.0001` (total continua 1); na recusa por limite, a 1a chamada devolve `200` (total 2) e a 2a devolve `HTTP/1.1 429 Too Many Requests` com `retry-after: 60` e `"message":"Rate limit exceeded for api_key: ... Limit type: requests. Current limit: 1, Remaining: 0 ..."`, `"type":"throttling_error"` (total continua 2). A janela do limite não é zerada ao recriar a chave: se a chave `sk-demo-rpm-0001` foi usada no último minuto, espere 1 minuto antes do bloco.
 
-**O que cada feature devolve quando a chave da aplicação é recusada.** O bloco baixa o teto da chave da aplicação para US$ 0,0001 (o gasto dela já passa disso), chama as quatro features pela borda e restaura a chave com o `gateway-keys` no fim do mesmo bloco:
+**O que cada feature devolve quando a chave da aplicação é recusada.** O bloco primeiro faz uma chamada da F1 (para a chave ter gasto: o LiteLLM recusa quando o gasto alcança o teto, e numa chave nova o gasto é zero), depois baixa o teto da chave da aplicação para US$ 0,0001, chama as quatro features pela borda e restaura a chave com o `gateway-keys` no fim do mesmo bloco:
 
 ```bash
 H='Content-Type: application/json'
 TICKET='{"ticket_id": "TK-00042", "text": "Meu pedido #481516 ainda nao chegou, entrega atrasada, urgente"}'
 contar() { curl -s "localhost:8090/admin/calls?last=5000" | grep -o '"ts"' | wc -l; }
+curl -s -o /dev/null -X POST localhost:8000/tickets/classification -H "$H" -d "$TICKET"
+sleep 20
 curl -s -X POST localhost:8090/admin/reset -o /dev/null
 curl -s -o /dev/null -w "update: HTTP %{http_code}\n" localhost:4000/key/update -H "Authorization: Bearer sk-gateway-master-0001" -H "$H" -d '{"key": "sk-helpdesk-app-0001", "max_budget": 0.0001}'
 curl -s -X POST localhost:8000/tickets/classification -H "$H" -d "$TICKET" -w '\nF1 HTTP %{http_code}\n'
@@ -127,7 +129,7 @@ curl -s -X POST localhost:8000/tickets/classification -H "$H" -d "$TICKET" -w '\
 curl -s -X POST localhost:8090/admin/reset -o /dev/null
 ```
 
-Observado: `update: HTTP 200`; F1 e F4 devolvem `{"detail":"Limite de uso de IA da aplicação atingido"}` com `HTTP 429`; a F2 devolve `HTTP/1.1 200 OK`, `Content-Type: text/event-stream` e só `event: error` com `data: {"ticket_id": "TK-00042", "message": "Limite de uso de IA da aplicação atingido"}`; a F3 aceita o pedido e o status devolve `{"state":"failed","reason":"Limite de uso de IA da aplicação atingido"}` com `HTTP 200`; `chamadas no provider: 0`; depois do `gateway-keys` (`Chave da aplicação já existia: limites atualizados, gasto preservado.`), a F1 volta a `HTTP 200`.
+Observado: `update: HTTP 200`; F1 e F4 devolvem `{"detail":"Limite de uso de IA da aplicação atingido"}` com `HTTP 429`; a F2 devolve `HTTP/1.1 200 OK`, `Content-Type: text/event-stream` e só `event: error` com `data: {"ticket_id": "TK-00042", "message": "Limite de uso de IA da aplicação atingido"}`; a F3 aceita o pedido e o status devolve `{"state":"failed","reason":"Limite de uso de IA da aplicação atingido"}` com `HTTP 200`; `chamadas no provider: 0`; a chamada de preparação da F1 gasta cerca de US$ 0,00012 (4 tokens de entrada e 11 de saída nos preços do `gpt-fake-large`), acima do teto de US$ 0,0001, então o bloco vale também numa chave nova, com gasto zero; depois do `gateway-keys` (`Chave da aplicação já existia: limites atualizados, gasto preservado.`), a F1 volta a `HTTP 200`.
 
 **Um `429` do provider não é recusa da chave.** Com os dois providers em `error_429`, a F1 devolve `503`, não `429`:
 
@@ -142,4 +144,4 @@ curl -s "localhost:8090/admin/calls?last=6" | python -c 'import json,sys; [print
 curl -s -X POST localhost:8090/admin/reset -o /dev/null
 ```
 
-Observado: `{"detail":"Classificação indisponível: nenhum modelo disponível no momento"}` com `HTTP 503` em 15,05 s nesta rodada (o ADR 0005 mediu de 13,9 a 14,2 s; o `429` custa cerca de 4 a 5,5 s por destino e varia), e seis chamadas `429` em `/admin/calls`: duas em cada destino da F1 (`gpt-fake-large`, `claude-fake-large`, `claude-fake-mini`).
+Observado: `{"detail":"Classificação indisponível: nenhum modelo disponível no momento"}` com `HTTP 503` em 13,69 s na execução do bloco (15,05 s em outra rodada; o `429` custa cerca de 4 a 5,5 s por destino e o total varia entre rodadas; ADR 0005), e seis chamadas `429` em `/admin/calls`: duas em cada destino da F1 (`gpt-fake-large`, `claude-fake-large`, `claude-fake-mini`).

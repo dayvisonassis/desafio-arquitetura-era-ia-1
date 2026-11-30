@@ -71,7 +71,7 @@ docker compose up -d --wait; echo "up 2: código $?"
 info
 ```
 
-Observado (nesta máquina, `spend` acumulado de rodadas anteriores): as três chamadas de `info` imprimem o mesmo `{'key_alias': 'helpdesk-app', 'spend': 5.926786599999999, 'budget_reset_at': '2026-12-01T00:00:00+00:00', 'max_budget': 20.0}`; o volume continua listado depois do `down`; as duas subidas saem com código 0. O `sleep 25` antes do `down` espera a gravação em lote, por segurança; o desligamento normal já descarrega os contadores.
+Observado (nesta máquina, `spend` acumulado de rodadas anteriores): as três chamadas de `info` imprimem o mesmo `{'key_alias': 'helpdesk-app', 'spend': 6.7765378, 'budget_reset_at': '2026-12-01T00:00:00+00:00', 'max_budget': 20.0}`; o volume continua listado depois do `down`; as duas subidas saem com código 0. O `sleep 25` antes do `down` espera a gravação em lote, por segurança; o desligamento normal já descarrega os contadores.
 
 **Trocar a chave da aplicação com o volume antigo falha.** Simula o `.env` com outra `HELPDESK_GATEWAY_KEY`, só para esta execução (nada é gravado: a criação falha na primeira chave, antes de tocar nas demais):
 

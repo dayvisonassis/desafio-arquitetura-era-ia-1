@@ -86,7 +86,7 @@ docker compose run --rm gateway-keys
 info
 ```
 
-Observado: `{'rpm_limit': 120, 'max_budget': 20.0, 'spend': 5.926786599999999, 'budget_reset_at': '2026-12-01T00:00:00+00:00'}`, depois `rpm_limit` 5 com o mesmo `spend` e a mesma janela, e, depois do `gateway-keys` (`Chave da aplicação já existia: limites atualizados, gasto preservado.`), `rpm_limit` 120 de novo, com o mesmo `spend` e o mesmo `budget_reset_at`.
+Observado: `{'rpm_limit': 120, 'max_budget': 20.0, 'spend': 6.7765378, 'budget_reset_at': '2026-12-01T00:00:00+00:00'}`, depois `rpm_limit` 5 com o mesmo `spend` e a mesma janela, e, depois do `gateway-keys` (`Chave da aplicação já existia: limites atualizados, gasto preservado.`), `rpm_limit` 120 de novo, com o mesmo `spend` e o mesmo `budget_reset_at`.
 
 **As chaves de demonstração voltam a zero a cada execução.**
 

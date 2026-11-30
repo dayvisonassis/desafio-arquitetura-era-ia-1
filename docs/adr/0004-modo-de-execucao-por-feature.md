@@ -84,7 +84,7 @@ Um modo por feature, escolhido pela pergunta da árvore que o contrato responde.
 
 - **Melhor:** nenhuma feature termina em `504` da borda, nem nos cenários de falha. A F2 deixa de ser tela parada (primeiro trecho em cerca de 1,1 s). A F3 responde `202` em centésimos de segundo e entrega o mês completo (5.000 tickets). F1 e F4 não mudaram de contrato (a suíte de caracterização delas segue igual).
 - **Pior, F2:** a conexão fica aberta cerca de 16 s por sugestão; erros antes do primeiro trecho viram `200` com `event: error` em vez de `503`/`429`; o cliente fica com o texto parcial numa falha no meio; a borda precisa de `X-Accel-Buffering: no` e nada no caminho pode acumular a resposta.
-- **Pior, F3:** o estado vive no processo (reiniciar o `app` perde pedidos em andamento e relatórios prontos); um relatório de cada vez; os relatórios não expiram; cada mês custa cerca de 5,6 min e cerca de US$ 0,81 do teto da chave (ADR 0001). Cancelar a geração no provider e sobreviver a reinício estão fora do escopo do desafio.
+- **Pior, F3:** o estado vive no processo (reiniciar o `app` perde pedidos em andamento e relatórios prontos); um relatório de cada vez; os relatórios não expiram; cada mês custa cerca de 5,6 min e cerca de US$ 0,85 do teto da chave (ADR 0001). Cancelar a geração no provider e sobreviver a reinício estão fora do escopo do desafio.
 - **A vigiar:** o primeiro trecho da F2 (limite de 1,5 s, margem de cerca de 0,4 s nesta máquina) e o único trabalhador da F3 (um relatório lento atrasa os seguintes).
 - **Métrica:** o único componente novo é `jobs` (o adaptador da fila), importado só pelo `main`; as features não importam adaptadores.
 

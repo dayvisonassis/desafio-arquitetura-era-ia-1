@@ -31,12 +31,12 @@ Opção 1. O LiteLLM roda como o serviço `gateway` do compose, com a configura�
 | Orçamento e limite de requisições | Gateway (chaves virtuais, criadas pelo `gateway-keys`) | 0006, 0009 |
 | Timeout, retry, backoff, fallback técnico e com modelo fraco | Gateway, com dois guardas na aplicação | 0005 |
 
-**A tabela de preços.** Sem os preços do modelo o custo sai zero e o orçamento nunca estoura, então cada destino declara `input_cost_per_token` e `output_cost_per_token` (os valores do README do provider). O LiteLLM, por padrão, também baixa de um repositório público na internet a tabela de preços dos modelos comerciais ao subir. O compose define `LITELLM_LOCAL_MODEL_COST_MAP: "True"` no `gateway`, e com essa variável o LiteLLM usa a tabela que vem dentro da imagem em vez de baixá-la (o código do pacote, `get_model_cost_map.py`, testa exatamente essa variável). O que isso garante é só isto: a subida do gateway não depende de baixar a tabela. Os destinos são todos do `provider-fake`, na rede do compose (as linhas `api_base` do `config.yaml`), e o preço deles vem da configuração, não da tabela.
+**A tabela de preços.** Sem os preços do modelo o custo sai zero e o orçamento nunca estoura, então cada destino declara `input_cost_per_token` e `output_cost_per_token` (os valores do README do provider). O LiteLLM, por padrão, também baixa de um repositório público na internet a tabela de preços dos modelos comerciais ao subir. O compose define `LITELLM_LOCAL_MODEL_COST_MAP: "True"` no `gateway`, e com essa variável o LiteLLM usa a tabela que vem dentro da imagem em vez de baixá-la (o endpoint `/model/cost_map/source` mostra `source` `local` e `is_env_forced` `true`). O que isso garante é só isto: a subida do gateway não depende de baixar a tabela. Os destinos são todos do `provider-fake`, na rede do compose (as linhas `api_base` do `config.yaml`), e o preço deles vem da configuração, não da tabela.
 
 ## Consequências
 
 - **Melhor:** a aplicação deixa de conhecer provider, modelo e chave. Trocar o modelo, o timeout, a cadeia de fallback ou os limites de uso é mexer em `gateway/config.yaml` ou nas chaves, sem reconstruir a aplicação. A política de resiliência e de gasto vive num lugar só.
-- **Pior:** mais dois serviços (`gateway-db`, `gateway-keys`) e uma imagem grande; um salto de rede a mais em toda chamada (a F1 mede cerca de 1,1 s contra cerca de 1,07 s no provider, medido aqui); o gateway virou ponto único de falha: se ele cair, nenhuma feature responde (a aplicação traduz isso em `503`, ADR 0005). A aplicação não faz retry de conexão, então uma chamada feita durante o reinício do gateway falha.
+- **Pior:** mais dois serviços (`gateway-db`, `gateway-keys`) e uma imagem grande; um salto de rede a mais em toda chamada (a F1 mede cerca de 1,1 s contra cerca de 1,07 s no provider, medido aqui); o gateway virou ponto único de falha: se ele cair, nenhuma feature responde (a aplicação traduz isso em `503` na F1 e na F4, em `event: error` na F2 e em `failed` na F3, como quando nenhum modelo responde: `app/helpdesk/main.py` e `report.py`). A aplicação não faz retry de conexão, então uma chamada feita durante o reinício do gateway falha.
 - **A vigiar:** a versão da imagem está fixa (`v1.102.1`); as limitações do LiteLLM que surgirem se registram no ADR da decisão afetada, com a resolução na configuração ou na aplicação (o caso da F2 em streaming está no ADR 0005).
 
 ## Evidência
@@ -61,9 +61,9 @@ Observado: os dois `grep` não imprimem nada e saem com código 1; o ambiente do
 
 ```bash
 docker compose exec -T gateway printenv LITELLM_LOCAL_MODEL_COST_MAP
-docker compose exec -T gateway sh -c "grep -n 'LITELLM_LOCAL_MODEL_COST_MAP' /app/.venv/lib/python3.13/site-packages/litellm/litellm_core_utils/get_model_cost_map.py"
+curl -s localhost:4000/model/cost_map/source -H "Authorization: Bearer sk-gateway-master-0001"
 ```
 
-Observado: `True`, e o módulo do LiteLLM que carrega a tabela mostra a variável na doc do módulo (linhas 4 e 8) e no teste que a respeita (`if os.getenv("LITELLM_LOCAL_MODEL_COST_MAP", "").lower() == "true":`, linha 365).
+Observado: `True`, e o gateway informa a origem da tabela que carregou: `{"source":"local","url":null,"is_env_forced":true,"fallback_reason":null,...}` (`local`, sem URL, e a origem forçada pela variável).
 
 **Quem fala com o gateway.** `grep -nE "^(from|import) .*gateway|from \.gateway" app/helpdesk/*.py` mostra um único import, em `app/helpdesk/main.py` (`from .gateway import GatewayLanguageModel`); ver o ADR 0003.
