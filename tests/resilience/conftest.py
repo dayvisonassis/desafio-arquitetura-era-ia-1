@@ -2,7 +2,9 @@
 
 import json
 import os
+import subprocess
 import time
+from pathlib import Path
 
 import httpx
 import pytest
@@ -11,6 +13,30 @@ HELPDESK_URL = os.environ.get("HELPDESK_URL", "http://localhost:8000")
 PROVIDER_URL = os.environ.get("PROVIDER_URL", "http://localhost:8090")
 GATEWAY_URL = os.environ.get("GATEWAY_URL", "http://localhost:4000")
 APP_KEY = os.environ.get("HELPDESK_GATEWAY_KEY", "sk-helpdesk-app-0001")
+COMPOSE_FILE = Path(__file__).resolve().parents[2] / "compose.yaml"
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "slow: teste de vários minutos (relatório do mês), fora da rodada rápida")
+
+
+@pytest.fixture
+def run_in_container():
+    """Devolve `run(code)`: roda `code` no contêiner do `app` (via stdin) e devolve o JSON da última linha impressa."""
+
+    def run(code: str) -> dict:
+        result = subprocess.run(
+            ["docker", "compose", "-f", str(COMPOSE_FILE), "exec", "-T", "app", "python", "-"],
+            input=code,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=180,
+        )
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout.strip().splitlines()[-1])
+
+    return run
 
 
 class Provider:
@@ -134,3 +160,52 @@ def read_stream(edge):
         return result
 
     return read
+
+
+class JobOutcome:
+    """Fim de um pedido de relatório: `done` (com o relatório) ou `failed` (com o motivo), os estados vistos e o tempo."""
+
+    def __init__(self, state: str, payload: dict, seen: list[str], elapsed: float) -> None:
+        self.state = state
+        self.payload = payload  # relatório (done) ou corpo do status (failed)
+        self.seen = seen  # `state` de cada resposta 200 do status, na ordem
+        self.elapsed = elapsed
+
+
+class Reports:
+    """Cliente da F3 assíncrona pela borda."""
+
+    def __init__(self, edge: httpx.Client) -> None:
+        self._edge = edge
+
+    def submit(self, period: dict) -> httpx.Response:
+        return self._edge.post("/reports/topics", json=period)
+
+    def wait(self, status_url: str, timeout: float = 120, since: float | None = None) -> JobOutcome:
+        """Consulta o status até `303` (lê o relatório) ou `failed`; falha o teste se passar do prazo."""
+        started = since if since is not None else time.monotonic()
+        seen: list[str] = []
+        while time.monotonic() - started < timeout:
+            status = self._edge.get(status_url)
+            if status.status_code == 303:
+                result = self._edge.get(status.headers["location"])
+                assert result.status_code == 200, result.text
+                return JobOutcome("done", result.json(), seen, time.monotonic() - started)
+            assert status.status_code == 200, status.text
+            body = status.json()
+            seen.append(body["state"])
+            if body["state"] == "failed":
+                return JobOutcome("failed", body, seen, time.monotonic() - started)
+            time.sleep(0.5)
+        raise AssertionError(f"o pedido {status_url} não terminou em {timeout} s (estados vistos: {seen[-3:]})")
+
+    def run(self, period: dict, timeout: float = 120) -> JobOutcome:
+        started = time.monotonic()
+        response = self.submit(period)
+        assert response.status_code == 202, response.text
+        return self.wait(response.headers["location"], timeout, since=started)
+
+
+@pytest.fixture
+def reports(edge):
+    return Reports(edge)

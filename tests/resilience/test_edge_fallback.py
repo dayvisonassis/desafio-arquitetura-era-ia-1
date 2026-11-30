@@ -25,10 +25,6 @@ def classify(edge):
     return edge.post("/tickets/classification", json=TICKET)
 
 
-def topics(edge):
-    return edge.post("/reports/topics", json=ONE_DAY)
-
-
 def extract(edge):
     return edge.post("/tickets/extraction", json=TICKET)
 
@@ -40,7 +36,7 @@ def test_primary_500_still_answers(provider, edge):
     assert response.json() == CLASSIFICATION_BODY
 
 
-def test_no_large_follows_fallback_table(provider, edge, read_stream):
+def test_no_large_follows_fallback_table(provider, edge, read_stream, reports):
     provider.fail("openai", "gpt-fake-large", "error_500")
     provider.fail("anthropic", "claude-fake-large", "error_500")
 
@@ -53,23 +49,26 @@ def test_no_large_follows_fallback_table(provider, edge, read_stream):
     assert f2.text.strip()
     assert f2.names()[-1] == "end"
 
-    f3 = topics(edge)
-    assert f3.status_code == 200
+    f3 = reports.run(ONE_DAY)  # sem os `large`, o relatório sai pelo `mini` e fica igual ao de sempre
+    assert f3.state == "done"
     expected = json.loads((EXPECTED / "topics_2026-08-01_2026-08-01.json").read_text(encoding="utf-8"))
-    assert f3.json() == expected
+    assert f3.payload == expected
 
     f4 = extract(edge)
     assert f4.status_code == 503
     assert f4.json() == {"detail": DETAIL_F4}
 
 
-def test_nothing_available_is_503(provider, edge, read_stream):
+def test_nothing_available_is_503(provider, edge, read_stream, reports):
     provider.fail("openai", None, "error_500")
     provider.fail("anthropic", None, "error_500")
-    for call, detail in ((classify, DETAIL_F1), (topics, DETAIL_F3), (extract, DETAIL_F4)):
+    for call, detail in ((classify, DETAIL_F1), (extract, DETAIL_F4)):
         response = call(edge)
         assert response.status_code == 503
         assert response.json() == {"detail": detail}
+    f3 = reports.run(ONE_DAY, timeout=60)  # a F3 não responde 503: o pedido termina em `failed`, com o motivo
+    assert f3.state == "failed"
+    assert f3.payload == {"state": "failed", "reason": DETAIL_F3}
     f2 = read_stream("/tickets/reply-suggestion", TICKET)  # falha antes do primeiro trecho: só o event: error
     assert f2.status_code == 200
     assert f2.chunks == []
@@ -106,13 +105,15 @@ def test_f1_everything_hung_answers_within_15s(provider, edge):
     assert elapsed < 15
 
 
-def test_f3_primary_timeout_answers_within_28s(provider, edge):
+def test_f3_primary_timeout_still_completes(provider, edge, reports):
     provider.fail("anthropic", "claude-fake-large", "timeout")
     started = time.monotonic()
-    response = topics(edge)
-    elapsed = time.monotonic() - started
-    assert response.status_code == 200
-    assert elapsed < 28
+    response = reports.submit(ONE_DAY)
+    assert response.status_code == 202
+    assert time.monotonic() - started < 1
+    outcome = reports.wait(response.headers["location"], timeout=60)
+    assert outcome.state == "done"
+    assert outcome.payload["total_tickets"] == 137
 
 
 PROBE = """

@@ -1,7 +1,6 @@
 """F2 em streaming, pela borda: primeiro trecho cedo, falhas antes do stream (JSON) e durante o stream (`event: error`)."""
 
 import json
-import subprocess
 import time
 from pathlib import Path
 
@@ -92,20 +91,6 @@ def test_f2_midstream_error_becomes_error_event(provider, read_stream):
     assert result.events[-1][1] == STREAM_ERROR
 
 
-def run_in_container(code: str) -> dict:
-    """Roda `code` no contêiner do `app` (via stdin) e devolve o JSON que ele imprime na última linha."""
-    result = subprocess.run(
-        ["docker", "compose", "-f", str(REPO / "compose.yaml"), "exec", "-T", "app", "python", "-"],
-        input=code,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=120,
-    )
-    assert result.returncode == 0, result.stderr
-    return json.loads(result.stdout.strip().splitlines()[-1])
-
-
 UNEXPECTED_FAILURE_PROBE = """
 import asyncio, json
 from helpdesk import main
@@ -129,7 +114,7 @@ asyncio.run(run())
 """
 
 
-def test_f2_unexpected_failure_becomes_error_event():
+def test_f2_unexpected_failure_becomes_error_event(run_in_container):
     outcome = run_in_container(UNEXPECTED_FAILURE_PROBE)
     # A borda (nginx) consome o X-Accel-Buffering e não o repassa ao cliente; por isso o header é conferido na aplicação.
     assert outcome["headers"]["x-accel-buffering"] == "no"
@@ -165,7 +150,7 @@ asyncio.run(run())
 """
 
 
-def test_f2_usage_limit_is_error_event_only():
+def test_f2_usage_limit_is_error_event_only(run_in_container):
     outcome = run_in_container(USAGE_LIMIT_PROBE)
     assert outcome["status"] == 200
     assert len(outcome["parts"]) == 1
@@ -199,7 +184,7 @@ asyncio.run(run())
 """
 
 
-def test_f2_response_returns_before_first_chunk():
+def test_f2_response_returns_before_first_chunk(run_in_container):
     outcome = run_in_container(SLOW_FIRST_CHUNK_PROBE)
     assert outcome["returned_in"] < 0.5
     assert outcome["first"] == 'data: {"chunk": "Ola"}\n\n'
