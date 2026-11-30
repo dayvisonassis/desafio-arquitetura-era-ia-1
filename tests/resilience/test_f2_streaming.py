@@ -58,15 +58,28 @@ def test_f2_both_large_hung_uses_mini(provider, read_stream):
     assert result.first_chunk_at < 15
 
 
-def test_f2_both_large_slow_is_error_event(provider, read_stream):
-    # Limite conhecido: com os dois `large` lentos o gateway falha antes de chegar ao `mini`.
+def test_f2_both_large_slow_uses_mini(provider, read_stream):
     provider.fail("anthropic", "claude-fake-large", "slow")
     provider.fail("openai", "gpt-fake-large", "slow")
+    result = read_stream(PATH, TICKET)
+    assert result.status_code == 200
+    assert result.text.strip()
+    assert result.names()[-1] == "end"
+    assert ("gpt-fake-mini", 200) in summary(provider.calls())
+    assert result.first_chunk_at < 15
+
+
+def test_f2_everything_429_tries_each_destination_twice(provider, read_stream):
+    provider.fail("anthropic", None, "error_429")
+    provider.fail("openai", None, "error_429")
     result = read_stream(PATH, TICKET)
     assert result.status_code == 200
     assert result.chunks == []
     assert result.names() == ["error"]
     assert result.events[0][1] == {"ticket_id": "TK-00042", "message": DETAIL_F2}
+    assert summary(provider.calls()) == (
+        [("claude-fake-large", 429)] * 2 + [("gpt-fake-large", 429)] * 2 + [("gpt-fake-mini", 429)] * 2
+    )
     assert result.total < 30
 
 

@@ -127,13 +127,13 @@ router_settings:
   # Ordem da cadeia: primário -> equivalente no outro provider -> modelo fraco.
   fallbacks:
     - helpdesk-classify: [helpdesk-classify-alt, helpdesk-classify-weak]
-    - helpdesk-suggest: [helpdesk-suggest-alt, helpdesk-suggest-weak]
+    # F2 (streaming): quando o destino falha na leitura, antes do primeiro trecho, o LiteLLM v1.102.1 só avança
+    # um destino da lista. Encadear um passo por grupo faz a cadeia chegar ao modelo fraco.
+    - helpdesk-suggest: [helpdesk-suggest-alt]
+    - helpdesk-suggest-alt: [helpdesk-suggest-weak]
     - helpdesk-topics: [helpdesk-topics-alt, helpdesk-topics-weak]
     - helpdesk-extract: [helpdesk-extract-alt]
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
   database_url: os.environ/DATABASE_URL
-
-litellm_settings:
-  telemetry: false

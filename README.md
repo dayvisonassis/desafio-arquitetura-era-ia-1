@@ -266,6 +266,8 @@ A aplicação só conhece os quatro nomes lógicos da primeira coluna. Os modelo
 | `helpdesk-topics` | F3 Relatório de temas | `anthropic/claude-fake-large` | `openai/gpt-fake-large` | usa `openai/gpt-fake-mini` | até 2 em cada destino |
 | `helpdesk-extract` | F4 Extrair dados do pedido | `openai/gpt-fake-large` | `anthropic/claude-fake-large` | não usa modelo fraco: falha de forma explícita | até 2 em cada destino |
 
+A cadeia de `helpdesk-suggest` (F2) está declarada encadeada no gateway, um passo por grupo, por um limite do LiteLLM em streaming (ver "Limites conhecidos"); a ordem é a da tabela.
+
 Tentativas por destino, como aparecem em `/admin/calls`:
 
 - Erro HTTP `500` ou `503` do provider: 2 tentativas (a original e 1 retry, com backoff exponencial do gateway). Um `502` não é repetido.
@@ -307,7 +309,7 @@ Limites conhecidos:
 
 - A F2 longa e a F3 do mês inteiro deixam de ser limite: o texto da F2 chega aos poucos, e o relatório da F3 não prende a conexão da borda. Nenhum cenário de falha termina em `504` da borda.
 - F2 com o primário em `timeout`: o primeiro trecho vem do outro provider em cerca de 6 s (medido: 5,9 s). Com os dois `large` em `timeout`, o primeiro trecho vem do `mini` em cerca de 10,4 s (medido: 10,36 s). Com os dois providers em `timeout`: `200` com só `event: error` de falta de modelo em cerca de 15 s (medido: 15,12 s).
-- F2 com os dois `large` lentos (`slow`): `200` com só `event: error` de falta de modelo em cerca de 10 s (medido: 10,07 s). A cadeia não chega ao `mini`: quando a lentidão só aparece na leitura do stream, o gateway avança um único destino. A F2 falha de forma explícita, no tempo certo.
+- F2 com os dois `large` lentos (`slow`): o primeiro trecho vem do `openai/gpt-fake-mini` em cerca de 10,4 s (medido pela borda: 10,40 s; o texto completa em 12,40 s), e `/admin/calls` mostra as duas chamadas aos `large` cortadas aos 5 s e a do `mini` com sucesso. Com a lentidão só na leitura do stream (o provider manda o `200` e demora a mandar o texto), o LiteLLM v1.102.1 avança um único destino da lista de fallbacks. Por isso a cadeia da F2 é encadeada em `gateway/config.yaml`, um passo por grupo (`helpdesk-suggest` cai em `helpdesk-suggest-alt`, que cai em `helpdesk-suggest-weak`), e não uma lista `[alt, weak]`. A ordem e o número de tentativas por destino são os mesmos da Tabela de capacidades.
 - F2 depois do primeiro trecho: não há troca de destino. Uma falha no meio do texto termina o stream com `event: error` e `A geração foi interrompida`, e o cliente fica com o texto parcial.
 - F2 com falta de modelo ou limite de uso: `200` com `event: error`, não mais `503` nem `429` em JSON. O motivo é a rota devolver os headers antes do primeiro trecho, quando ainda não se sabe se o modelo vai responder.
 - F3 com o primário em `timeout`, um lote: `done` em cerca de 25 s (medido: 25,30 s). Com os dois `large` em `timeout`, um lote termina em `done` pelo `mini` em cerca de 33 s (medido: 33,06 s). Com os dois providers em `error_500`, `failed` em cerca de 6,5 s (medido: 6,4 s a 6,6 s com um pedido); em `timeout`, em cerca de 46 s.
