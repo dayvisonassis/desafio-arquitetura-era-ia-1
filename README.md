@@ -128,7 +128,7 @@ curl -s -X POST localhost:8090/admin/failures -H "Content-Type: application/json
 TICKET='{"ticket_id": "TK-00042", "text": "Meu pedido #481516 ainda nao chegou, entrega atrasada, urgente"}'
 W='\nHTTP %{http_code} em %{time_total}s\n'
 curl -s -X POST localhost:8000/tickets/reply-suggestion -H "Content-Type: application/json" -d "$TICKET" -w "$W"
-curl -s -X POST localhost:8000/reports/topics -H "Content-Type: application/json"   -d '{"start": "2026-08-01", "end": "2026-08-01"}' -w "$W"
+curl -s -X POST localhost:8000/reports/topics -H "Content-Type: application/json" -d '{"start": "2026-08-01", "end": "2026-08-01"}' -w "$W"
 curl -s -X POST localhost:8000/tickets/classification -H "Content-Type: application/json" -d "$TICKET" -w "$W"
 curl -s -X POST localhost:8000/tickets/extraction -H "Content-Type: application/json" -d "$TICKET" -w "$W"
 curl -s "localhost:8090/admin/calls?last=20"
@@ -179,20 +179,27 @@ pelos padrões do SDK, seriam até 3 tentativas de 300 s cada.
 ### Dor 4: trocar o modelo de uma feature exige mudar código e reconstruir a aplicação
 
 ```bash
+curl -s -X POST localhost:8090/admin/reset
 grep -n "_MODEL" app/helpdesk/config.py
 docker compose exec -T app env </dev/null | grep -i model        # nenhuma variável de modelo
+# f1: F1 pela borda e o modelo da última chamada
+TICKET='{"ticket_id": "TK-00042", "text": "Meu pedido #481516 ainda nao chegou, entrega atrasada, urgente"}'
+f1() {
+  curl -s -X POST localhost:8000/tickets/classification -H "Content-Type: application/json" -d "$TICKET" -w '\n'
+  curl -s "localhost:8090/admin/calls?last=1" | grep -o '"model":"[^"]*"'
+}
+f1                                        # antes
 # 1. troca no código
 sed -i 's/^CLASSIFICATION_MODEL = "gpt-fake-large"/CLASSIFICATION_MODEL = "gpt-fake-mini"/' app/helpdesk/config.py
-# 2. só reiniciar o container
-docker compose restart app
+# 2. só reiniciar o container (o segundo comando apenas espera ele ficar saudável)
+docker compose restart app && docker compose up -d --wait app
+f1                                        # a troca não teve efeito
 # 3. reconstruir a imagem e recriar o container
 docker compose up -d --build --wait app
-# depois de cada passo: F1 pela borda e o modelo da última chamada
-TICKET='{"ticket_id": "TK-00042", "text": "Meu pedido #481516 ainda nao chegou, entrega atrasada, urgente"}'
-curl -s -X POST localhost:8000/tickets/classification -H "Content-Type: application/json" -d "$TICKET"
-curl -s "localhost:8090/admin/calls?last=1"
+f1                                        # agora o modelo novo
 # desfazer
 git checkout -- app/helpdesk/config.py && docker compose up -d --build --wait app
+f1                                        # o modelo original
 ```
 
 | Passo | Modelo da F1 no `/admin/calls` |
@@ -387,7 +394,7 @@ Outros casos:
 
 Limites conhecidos. Os tempos citados são medidos nesta máquina pela borda (`localhost:8000`). O antivírus do computador em que medimos (o Web Anti-Virus do Kaspersky, que monitora a porta 8000) segura cerca de 1 s só nas respostas em streaming, como a da F2; as respostas com `Content-Length` (F1, F4, F3 e `/health`) não atrasam. Essa espera acontece enquanto o modelo gera, então quase não muda os tempos da F2: o primeiro trecho muda cerca de 0,2 s, e nos cenários de timeout e `slow` o tempo é o dos `stream_timeout` de 5 s por destino, igual com ou sem antivírus. Só uma resposta de streaming que falha antes do primeiro trecho (por exemplo, a F2 com tudo em `error_500`) pode aparecer com até cerca de 1 s a mais. Os limites:
 
-- A F2 longa e a F3 do mês inteiro não prendem a conexão da borda: o texto da F2 chega aos poucos, e o relatório da F3 volta como `202` na hora. Nenhum cenário de falha termina em `504` da borda.
+- A F2 longa e a F3 do mês inteiro não prendem a conexão da borda: o texto da F2 chega aos poucos, e o pedido da F3 volta com `202` na hora. Nenhum cenário de falha termina em `504` da borda.
 - F2 com o primário em `timeout`: o primeiro trecho vem do outro provider em cerca de 6 s (medido: 5,96 s). Com os dois `large` em `timeout`, o primeiro trecho vem do `mini` em cerca de 10,4 s (medido: 10,38 s). Com os dois providers em `timeout`: `200` com só `event: error` de falta de modelo em cerca de 15 s (medido: 15,15 s).
 - F2 com os dois `large` lentos (`slow`): o primeiro trecho vem do `openai/gpt-fake-mini` em cerca de 10,4 s (medido pela borda: 10,40 s; o texto completa em 12,40 s), e `/admin/calls` mostra as duas chamadas aos `large` cortadas aos 5 s e a do `mini` com sucesso. Com a lentidão só na leitura do stream (o provider manda o `200` e demora a mandar o texto), o LiteLLM v1.102.1 avança um único destino da lista de fallbacks. Por isso a cadeia da F2 é encadeada em `gateway/config.yaml`, um passo por grupo (`helpdesk-suggest` cai em `helpdesk-suggest-alt`, que cai em `helpdesk-suggest-weak`), e não uma lista `[alt, weak]`. A ordem e o número de tentativas por destino são os mesmos da Tabela de capacidades.
 - F2 depois do primeiro trecho: não há troca de destino. Uma falha no meio do texto termina o stream com `event: error` e `A geração foi interrompida`, e o cliente fica com o texto parcial.
