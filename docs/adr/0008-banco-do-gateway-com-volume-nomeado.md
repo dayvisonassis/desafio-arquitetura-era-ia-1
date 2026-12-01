@@ -41,7 +41,7 @@ Com o stack no ar, na raiz do repositório. Os blocos de `down` e `up` preservam
 **Por que o serviço existe: as chaves vivem no banco.**
 
 ```bash
-docker compose exec -T gateway-db psql -U litellm -d litellm -c 'select key_alias, max_budget, rpm_limit, spend from "LiteLLM_VerificationToken" order by key_alias'
+docker compose exec -T gateway-db psql -U litellm -d litellm -c 'select key_alias, max_budget, rpm_limit, spend from "LiteLLM_VerificationToken" order by key_alias' </dev/null
 ```
 
 Observado: três linhas, `demo-limite` (limite 1), `demo-orcamento` (orçamento 0,0001) e `helpdesk-app` (orçamento 20, limite 120, e o `spend` acumulado).
@@ -71,13 +71,13 @@ docker compose up -d --wait; echo "up 2: código $?"
 info
 ```
 
-Observado (nesta máquina, `spend` acumulado de rodadas anteriores): as três chamadas de `info` imprimem o mesmo `{'key_alias': 'helpdesk-app', 'spend': 6.7765378, 'budget_reset_at': '2026-12-01T00:00:00+00:00', 'max_budget': 20.0}`; o volume continua listado depois do `down`; as duas subidas saem com código 0. O `sleep 25` antes do `down` espera a gravação em lote, por segurança; o desligamento normal já descarrega os contadores.
+Observado (nesta máquina, `spend` acumulado na janela corrente, logo depois da virada do mês): as três chamadas de `info` imprimem o mesmo `{'key_alias': 'helpdesk-app', 'spend': 0.00032, 'budget_reset_at': '2027-01-01T00:00:00+00:00', 'max_budget': 20.0}`; o volume continua listado depois do `down`; as duas subidas saem com código 0. O `sleep 25` antes do `down` espera a gravação em lote, por segurança; o desligamento normal já descarrega os contadores.
 
 **Trocar a chave da aplicação com o volume antigo falha.** Simula o `.env` com outra `HELPDESK_GATEWAY_KEY`, só para esta execução (nada é gravado: a criação falha na primeira chave, antes de tocar nas demais):
 
 ```bash
-docker compose run --rm -e HELPDESK_GATEWAY_KEY=sk-helpdesk-app-outra gateway-keys; echo "código $?"
-docker compose exec -T gateway-db psql -U litellm -d litellm -tc 'select count(*) from "LiteLLM_VerificationToken"'
+docker compose run --rm -T -e HELPDESK_GATEWAY_KEY=sk-helpdesk-app-outra gateway-keys </dev/null; echo "código $?"
+docker compose exec -T gateway-db psql -U litellm -d litellm -tc 'select count(*) from "LiteLLM_VerificationToken"' </dev/null
 ```
 
 Observado: `Falha ao criar a chave 'helpdesk-app' (HTTP 400): {"error":{"message":"Key with alias 'helpdesk-app' already exists. Unique key aliases across all keys are required.",...}}`, `código 1`, e o banco continua com as 3 chaves. A saída é `docker compose down -v` (que apaga o volume) e uma nova subida.

@@ -82,11 +82,11 @@ info() { curl -s -G localhost:4000/key/info --data-urlencode "key=sk-helpdesk-ap
 info
 curl -s -o /dev/null -w "update: HTTP %{http_code}\n" localhost:4000/key/update -H "$M" -H "$H" -d '{"key": "sk-helpdesk-app-0001", "rpm_limit": 5}'
 info
-docker compose run --rm gateway-keys
+docker compose run --rm -T gateway-keys </dev/null
 info
 ```
 
-Observado: `{'rpm_limit': 120, 'max_budget': 20.0, 'spend': 6.7765378, 'budget_reset_at': '2026-12-01T00:00:00+00:00'}`, depois `rpm_limit` 5 com o mesmo `spend` e a mesma janela, e, depois do `gateway-keys` (`Chave da aplicação já existia: limites atualizados, gasto preservado.`), `rpm_limit` 120 de novo, com o mesmo `spend` e o mesmo `budget_reset_at`.
+Observado (`spend` acumulado na janela corrente desta máquina): `{'rpm_limit': 120, 'max_budget': 20.0, 'spend': 0.00032, 'budget_reset_at': '2027-01-01T00:00:00+00:00'}`, depois `rpm_limit` 5 com o mesmo `spend` e a mesma janela, e, depois do `gateway-keys` (`Chave da aplicação já existia: limites atualizados, gasto preservado.`), `rpm_limit` 120 de novo, com o mesmo `spend` e o mesmo `budget_reset_at`.
 
 **As chaves de demonstração voltam a zero a cada execução.**
 
@@ -95,9 +95,9 @@ H='Content-Type: application/json'
 BODY='{"model": "helpdesk-classify", "messages": [{"role": "user", "content": "TASK: classify\nMeu pedido atrasou."}]}'
 curl -s -o /dev/null -w "chamada com a chave de orcamento: HTTP %{http_code}\n" localhost:4000/v1/chat/completions -H "Authorization: Bearer sk-demo-budget-0001" -H "$H" -d "$BODY"
 sleep 20
-docker compose exec -T gateway-db psql -U litellm -d litellm -tc "select key_alias, spend from \"LiteLLM_VerificationToken\" where key_alias = 'demo-orcamento'"
-docker compose run --rm gateway-keys
-docker compose exec -T gateway-db psql -U litellm -d litellm -tc "select key_alias, spend from \"LiteLLM_VerificationToken\" where key_alias = 'demo-orcamento'"
+docker compose exec -T gateway-db psql -U litellm -d litellm -tc "select key_alias, spend from \"LiteLLM_VerificationToken\" where key_alias = 'demo-orcamento'" </dev/null
+docker compose run --rm -T gateway-keys </dev/null
+docker compose exec -T gateway-db psql -U litellm -d litellm -tc "select key_alias, spend from \"LiteLLM_VerificationToken\" where key_alias = 'demo-orcamento'" </dev/null
 curl -s -X POST localhost:8090/admin/reset -o /dev/null
 ```
 

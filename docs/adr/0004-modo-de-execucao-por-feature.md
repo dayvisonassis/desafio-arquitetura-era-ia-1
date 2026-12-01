@@ -188,9 +188,10 @@ T0=$(date +%s)
 LOC1=$(curl -s -i -X POST localhost:8000/reports/topics -H "$H" -d '{"start": "2026-08-01", "end": "2026-08-01"}' | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')
 LOC2=$(curl -s -i -X POST localhost:8000/reports/topics -H "$H" -d '{"start": "2026-08-01", "end": "2026-08-01"}' | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')
 for LOC in "$LOC1" "$LOC2"; do
+  [ -n "$LOC" ] || { echo "sem Location na resposta do pedido"; continue; }
   while true; do
-    RESP=$(curl -s "localhost:8000$LOC")
-    case "$RESP" in *failed*) break ;; esac
+    RESP=$(curl -s -w ' HTTP %{http_code}' "localhost:8000$LOC")
+    case "$RESP" in *failed*|*'HTTP 303'*|*'HTTP 000'*) break ;; esac
     sleep 1
   done
   echo "$RESP  (a $(( $(date +%s) - T0 )) s do primeiro pedido)"
@@ -199,7 +200,7 @@ calls 12
 reset
 ```
 
-Observado: os dois pedidos terminam em `{"state":"failed","reason":"Relatório indisponível: nenhum modelo disponível no momento"}`, ambos a 9 s do primeiro pedido (medição em segundos inteiros, nesta máquina, a diferença para os 7,2 s e 7,4 s de uma medição anterior, com leitura mais fina, vem do `sleep 1` do laço e de o `date +%s` contar segundos inteiros, não do antivírus). `/admin/calls` tem só 6 chamadas `topics`, todas `500` (2 por destino: `claude-fake-large`, `gpt-fake-large`, `gpt-fake-mini`): o pedido da fila falhou na hora, sem chamar o provider de novo.
+Observado: os dois pedidos terminam em `{"state":"failed","reason":"Relatório indisponível: nenhum modelo disponível no momento"} HTTP 200`, ambos a 7 s do primeiro pedido (medição em segundos inteiros, nesta máquina; 7,2 s e 7,4 s numa medição anterior com leitura mais fina; a diferença vem do `sleep 1` do laço e de o `date +%s` contar segundos inteiros, não do antivírus). `/admin/calls` tem só 6 chamadas `topics`, todas `500` (2 por destino: `claude-fake-large`, `gpt-fake-large`, `gpt-fake-mini`): o pedido da fila falhou na hora, sem chamar o provider de novo.
 
 **F3: o mês inteiro, de ponta a ponta.** Provider em modo normal; o `202` sai na hora e o relatório chega a `done` em cerca de 5,6 min:
 

@@ -58,7 +58,7 @@ O primário da F1 e da F4 é da OpenAI, o da F2 e da F3 é da Anthropic: o fallb
 
 ### Modelo fraco, feature por feature
 
-A evidência vem de `tools/compare_models.py`, que chama o provider simulado direto, nos dois providers e nos dois tamanhos, com a mesma mensagem que a aplicação manda (`TASK: <tarefa>` na primeira linha). Amostra: classificação e extração nos 400 primeiros tickets, tópicos em 3 lotes de 150 (a partir dos tickets 0, 1500 e 3000), sugestão em 30 tickets. Os dois `large` dão a mesma saída em todas as tarefas (400/400, 400/400, 3/3 e 30/30), então o fallback técnico não muda o resultado. O provider é determinístico: a saída depende só do tamanho do modelo e do conteúdo. A amostra de 400 é representativa: nos 5.000 tickets, o `mini` difere em 1.533 (30,7%), erra o pedido em 717 (14,3%) e perde o produto em 953 (19,1%), contra 30,2%, 14,2% e 18,8% nos 400.
+A evidência vem de `tools/compare_models.py`, que chama o provider simulado direto, nos dois providers e nos dois tamanhos, com a mesma mensagem que a aplicação manda (`TASK: <tarefa>` na primeira linha). Amostra: classificação e extração nos 400 primeiros tickets, tópicos em 3 lotes de 150 (a partir dos tickets 0, 1500 e 3000), sugestão em 30 tickets. Os dois `large` dão a mesma saída em todas as tarefas (400/400, 400/400, 3/3 e 30/30), então o fallback técnico não muda o resultado. O provider é determinístico: a saída depende só do tamanho do modelo e do conteúdo. A amostra de 400 é representativa: nos 5.000 tickets, o `mini` difere em 1.533 (30,7%), erra o pedido em 717 (14,3%) e perde o produto em 953 (19,1%), contra 30,2%, 14,2% e 18,8% nos 400. Os números dos 5.000 tickets vêm do mesmo script com a amostra inteira (`python tools/compare_models.py --classify-sample 5000 --suggest-sample 1`, cerca de 31 minutos nesta máquina; o `--suggest-sample 1` só encurta a parte da sugestão, que é lenta): `classify` idêntico ao `large` em 5000/5000, e `extract` com `mini` diferente em 1533/5000 (30,7%), pedido errado em 717/5000 (14,3%, os 717 no formato `#NNNNNN`) e produto perdido em 953/5000 (19,1%), nos dois providers.
 
 | Feature | Evidência `mini` × `large` (provider simulado) | A pergunta: uma resposta pior é melhor que nenhuma? | Sem nenhum `large` |
 |---|---|---|---|
@@ -67,7 +67,31 @@ A evidência vem de `tools/compare_models.py`, que chama o provider simulado dir
 | F3 relatório | Idêntico ao `large` em 3/3 lotes de 150, nos dois providers | Sim: o relatório sai igual nos lotes medidos, e a alternativa é nenhum relatório | Responde com `gpt-fake-mini` |
 | F4 extrair dados | Difere em 121/400 (30,2%); pedido errado em 57/400 (14,2%), todos no formato `#NNNNNN`; produto perdido (nulo) em 75/400 (18,8%) | Não: a saída alimenta uma automação sem revisão humana, e um pedido errado e bem formatado passa na validação e gera uma troca errada, com frete, estoque e cliente | Falha: `503` explícito, sem modelo fraco |
 
-Nos 57 casos de pedido errado da F4, o `large` achou o pedido e o `mini` devolveu outro número (o da nota fiscal), então a validação de formato da aplicação não os pega. Por isso a defesa da F4 é não chamar o `mini`, e não validar depois.
+Cada feature, em detalhe:
+
+#### F1 Classificar ticket
+
+- **Decisão:** responde com o `claude-fake-mini` quando nenhum `large` responde.
+- **A pergunta** ("uma resposta pior é melhor que nenhuma, para quem consome?"): sim, porque a resposta do `mini` não é pior. O cliente espera a confirmação na tela, e a saída é curta e de valores fixos.
+- **Evidência:** o `mini` é idêntico ao `large` em 400/400 tickets, nos dois providers.
+
+#### F2 Sugerir resposta
+
+- **Decisão:** responde com o `gpt-fake-mini` quando nenhum `large` responde.
+- **A pergunta:** sim. O atendente lê e edita o texto antes de enviar, e uma sugestão menor ainda poupa o começo do zero. A decisão é por tolerância do consumidor, não por equivalência provada.
+- **Evidência:** o `mini` tem 44% do tamanho do `large` (1.064 contra 2.429 caracteres, média de 30 tickets) e difere em 30/30. A medida é de tamanho, não de qualidade do texto (fora de escopo do desafio).
+
+#### F3 Relatório de temas
+
+- **Decisão:** responde com o `gpt-fake-mini` quando nenhum `large` responde.
+- **A pergunta:** sim. O relatório sai igual nos lotes medidos, e a alternativa é nenhum relatório para o painel interno. A decisão também é por tolerância do consumidor.
+- **Evidência:** o `mini` é idêntico ao `large` em 3/3 lotes de 150, nos dois providers. A medida cobre 3 lotes dos 34 do mês, não os 34.
+
+#### F4 Extrair dados do pedido
+
+- **Decisão:** falha de forma explícita (`503`), sem modelo fraco.
+- **A pergunta:** não. A saída alimenta uma automação sem revisão humana, e um pedido errado e bem formatado passa na validação e gera uma troca errada, com frete, estoque e cliente.
+- **Evidência:** o `mini` difere em 121/400 (30,2%), erra o pedido em 57/400 (14,2%, todos no formato `#NNNNNN`) e perde o produto (nulo) em 75/400 (18,8%). Nos 57 casos de pedido errado, o `large` achou o pedido e o `mini` devolveu outro número (o da nota fiscal), então a validação de formato da aplicação não os pega. Por isso a defesa da F4 é não chamar o `mini`, e não validar depois.
 
 Limites da evidência: a F3 foi medida em 3 lotes dos 34 do mês, não nos 34, e a F2 foi medida em tamanho, não em qualidade do texto (que o desafio põe fora de escopo). A decisão de F2 e F3 é por tolerância do consumidor, não por equivalência provada.
 
@@ -92,7 +116,7 @@ Nenhuma terminou em `504`.
 
 ### O contrato da F2 antes do primeiro trecho
 
-A rota devolve o `200` antes de o modelo gerar o primeiro trecho (ADR 0004). Por isso, quando nenhum modelo responde ou a chave da aplicação é recusada antes do primeiro trecho, a F2 não devolve `503` nem `429`: devolve `200` com `Content-Type: text/event-stream` e só um `event: error` com `message` (`Sugestão indisponível: nenhum modelo disponível no momento`, ou `Limite de uso de IA da aplicação atingido`), sem nenhum `chunk`. Nas outras features o contrato não mudou: `503` (F1 e F4), `failed` com `reason` (F3), `429` para o limite de uso.
+A rota devolve o `200` antes de o modelo gerar o primeiro trecho (ADR 0004). Por isso, quando nenhum modelo responde ou a chave da aplicação é recusada antes do primeiro trecho, a F2 não devolve `503` nem `429`: devolve `200` com `Content-Type: text/event-stream` e só um `event: error` com `message` (`Sugestão indisponível: nenhum modelo disponível no momento`, ou `Limite de uso de IA da aplicação atingido`), sem nenhum `chunk`. Nas outras features o contrato não mudou: `503` (F1 e F4), `failed` com `reason` (F3), `429` para o limite de uso (na F1 e na F4).
 
 ## Consequências
 
@@ -103,7 +127,7 @@ A rota devolve o `200` antes de o modelo gerar o primeiro trecho (ADR 0004). Por
 
 ## Evidência
 
-O provider simulado em modo normal no começo e no fim de cada bloco. Só o tempo do primeiro trecho da F2 pela porta 8000 inclui cerca de 1 s do antivírus do host, que segura respostas em streaming (medido aqui); as respostas com `Content-Length` (F1, F4, F3) não são atrasadas. Preparação (a mesma do ADR 0004; o `f2` é o da evidência dela):
+O provider simulado em modo normal no começo e no fim de cada bloco. O antivírus do host segura respostas *chunked* na porta 8000 (medido aqui). Essa espera acontece enquanto o modelo gera: o primeiro trecho da F2 muda cerca de 0,2 s (1,08 s contra 0,90 s noutra porta) e os cenários limitados pelo `stream_timeout` não mudam; só uma resposta em streaming que falha antes do primeiro trecho pode aparecer com até cerca de 1 s a mais. As respostas com `Content-Length` (F1, F4, F3) não são atrasadas. Preparação (a mesma do ADR 0004; o `f2` é o da evidência dela):
 
 ```bash
 TICKET='{"ticket_id": "TK-00042", "text": "Meu pedido #481516 ainda nao chegou, entrega atrasada, urgente"}'
@@ -244,10 +268,10 @@ reset
 
 Observado: `1o trecho em 10.77 s; total 12.77 s; 267 trechos; eventos: ['event: end']`, e em `/admin/calls`: `anthropic claude-fake-large suggest 200 5021`, `openai gpt-fake-large suggest 200 5010` (as duas cortadas aos cerca de 5 s) e `openai gpt-fake-mini suggest 200 2284`.
 
-**F2 com os dois `large` lentos: a limitação do LiteLLM, reproduzida com a cadeia numa lista só.** Em `gateway/config.yaml`, troque as duas linhas de `helpdesk-suggest` e `helpdesk-suggest-alt` por `- helpdesk-suggest: [helpdesk-suggest-alt, helpdesk-suggest-weak]` e reinicie só o gateway:
+**F2 com os dois `large` lentos: a limitação do LiteLLM, reproduzida com a cadeia numa lista só (opcional).** Em `gateway/config.yaml`, troque as duas linhas de `helpdesk-suggest` e `helpdesk-suggest-alt` por `- helpdesk-suggest: [helpdesk-suggest-alt, helpdesk-suggest-weak]` e reinicie só o gateway:
 
 ```bash
-docker compose restart gateway && docker compose up -d --wait
+docker compose restart gateway && docker compose up -d --wait gateway
 reset
 fail '{"provider":"openai","model":"gpt-fake-large","mode":"slow"}'
 fail '{"provider":"anthropic","model":"claude-fake-large","mode":"slow"}'
@@ -255,10 +279,10 @@ curl -sN -i -X POST localhost:8000/tickets/reply-suggestion -H "$H" -d "$TICKET"
 calls 4
 reset
 git checkout -- gateway/config.yaml
-docker compose restart gateway && docker compose up -d --wait
+docker compose restart gateway && docker compose up -d --wait gateway
 ```
 
-Observado (com a lista): `HTTP/1.1 200 OK` e só `event: error` com `Sugestão indisponível: nenhum modelo disponível no momento` em 10,52 s; `/admin/calls` com as duas chamadas aos `large` (cada uma `200`, cortada aos cerca de 5 s) e nenhuma ao `mini`. Depois do `git checkout`, o bloco anterior volta a terminar no `mini`.
+Observado (com a lista): `HTTP/1.1 200 OK` e só `event: error` com `Sugestão indisponível: nenhum modelo disponível no momento` em 10,52 s (com até cerca de 1 s do antivírus do host, por falhar antes do primeiro trecho); `/admin/calls` com as duas chamadas aos `large` (cada uma `200`, cortada aos cerca de 5 s) e nenhuma ao `mini`. Depois do `git checkout`, o bloco anterior volta a terminar no `mini`.
 
 **F1, F4 e F3 com os dois `large` lentos.**
 
@@ -295,4 +319,4 @@ calls 6
 reset
 ```
 
-Observado: `200` só com `event: error` e `Sugestão indisponível: nenhum modelo disponível no momento`, em 15,19 s (cerca de 4,7 s por destino, como na F1). `/admin/calls` mostra 6 chamadas `429`: 2 em `claude-fake-large`, 2 em `gpt-fake-large` e 2 em `gpt-fake-mini`. São as mesmas 6 que a cadeia em lista fazia (medido antes da mudança): a cadeia encadeada não multiplica tentativas.
+Observado: `200` só com `event: error` e `Sugestão indisponível: nenhum modelo disponível no momento`, em 15,19 s (cerca de 5 s por destino: 15,19 s ÷ 3 destinos, com até cerca de 1 s do antivírus do host, porque a resposta falha antes do primeiro trecho; a F1, sem esse atraso, deu cerca de 4,7 s). `/admin/calls` mostra 6 chamadas `429`: 2 em `claude-fake-large`, 2 em `gpt-fake-large` e 2 em `gpt-fake-mini`. São as mesmas 6 que a cadeia em lista fazia (medido antes da mudança): a cadeia encadeada não multiplica tentativas.

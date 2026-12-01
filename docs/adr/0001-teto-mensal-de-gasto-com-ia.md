@@ -33,7 +33,7 @@ Opção 3. A chave virtual da aplicação (`HELPDESK_GATEWAY_KEY`, alias `helpde
 
 O número, US$ 20, é um valor fictício de um ambiente local contra um provider simulado, escolhido pela folga: cobre cerca de 23 relatórios do mês inteiro (20 ÷ 0,8488), a feature mais cara, e sobra para a suíte de testes e para as demais features, que custam frações de centavo por chamada. Um teto real teria de ser dimensionado com o volume de tickets da empresa.
 
-**A janela é alinhada ao dia 1.** O LiteLLM calcula o fim de uma janela de `30d` como o dia 1 do mês seguinte (`budget_reset_at: 2026-12-01T00:00:00+00:00` nesta máquina), então a primeira janela pode ser parcial. Depois do reset o gasto volta a zero.
+**A janela é alinhada ao dia 1.** O LiteLLM calcula o fim de uma janela de `30d` como o dia 1 do mês seguinte (a data é sempre o dia 1 do mês seguinte ao da janela corrente: `2026-12-01T00:00:00+00:00` em novembro de 2026 e `2027-01-01T00:00:00+00:00` depois da virada para dezembro; o reset zera o `spend` e move a data alguns minutos depois da meia-noite UTC), então a primeira janela pode ser parcial. Depois do reset o gasto volta a zero.
 
 **O teto é real porque o gasto sobrevive a `down` e `up`.** O gasto fica no banco do gateway, num volume nomeado (ADR 0008). Sem ele, cada `docker compose down` zeraria o contador e o "teto mensal" seria uma ficção.
 
@@ -41,7 +41,7 @@ O número, US$ 20, é um valor fictício de um ambiente local contra um provider
 
 ## Consequências
 
-- **Melhor:** o gasto da aplicação tem um limite que nenhuma feature consegue furar, imposto num ponto só, e o limite aparece observável: uma recusa por orçamento não gera chamada nova no provider.
+- **Melhor:** o gasto da aplicação tem um teto imposto num ponto só, que nenhuma feature contorna (a última chamada aceita antes do teto pode passá-lo um pouco, e o gasto é gravado em lote, como descrito acima), e o limite aparece observável: uma recusa por orçamento não gera chamada nova no provider.
 - **Pior:** quando o teto estoura, toda a aplicação perde o acesso a modelos até a janela virar: F1 e F4 respondem `429`, a F2 responde `200` com `event: error` e a F3 chega a `failed` com o motivo (ADR 0006). Não há degradação gradual. Um relatório do mês consome cerca de 4% do teto; 23 relatórios em 30 dias o esgotam sozinhos.
 - **Em desenvolvimento:** o gasto acumula entre rodadas (volume nomeado), e um teto atingido só se zera com o reset da janela ou com `docker compose down -v`, que também apaga as chaves e as recria na subida seguinte.
 - **A vigiar:** o gasto da chave (`/key/info`); a perda possível em parada abrupta, descrita acima; o valor de US$ 20, que não foi derivado de uma carga real.
@@ -57,7 +57,7 @@ curl -s -G localhost:4000/key/info --data-urlencode "key=sk-helpdesk-app-0001" -
   | python -c 'import json,sys; i=json.load(sys.stdin)["info"]; print({k:i[k] for k in ("key_alias","max_budget","budget_duration","rpm_limit","spend","budget_reset_at")})'
 ```
 
-Observado: `max_budget` 20.0, `budget_duration` `'30d'`, `rpm_limit` 120 e `budget_reset_at` `'2026-12-01T00:00:00+00:00'`; o `spend` é o acumulado desta máquina (5,93 numa execução, 6,78 depois do relatório do mês; acumulado das medições e dos testes) e varia de máquina para máquina.
+Observado: `max_budget` 20.0, `budget_duration` `'30d'`, `rpm_limit` 120 e `budget_reset_at` `'2027-01-01T00:00:00+00:00'` (o dia 1 do mês seguinte, medido em dezembro de 2026; em novembro era `'2026-12-01T00:00:00+00:00'`, e muda a cada janela); o `spend` é o acumulado da janela nesta máquina (0,0 logo depois do reset de dezembro; 5,93 numa execução de novembro e 6,78 depois do relatório do mês, acumulado das medições e dos testes) e varia de máquina para máquina.
 
 **Como o custo do relatório do mês foi medido** (leva cerca de 6 minutos; um relatório só, sem outra suíte rodando, porque há um trabalhador e dois relatórios somariam):
 
@@ -91,7 +91,7 @@ Observado: `fim:  HTTP 303`, `spend antes: 5.9277658` e `spend depois: 6.7765378
 
 ```bash
 contar() { curl -s "localhost:8090/admin/calls?last=5000" | grep -o '"ts"' | wc -l; }
-docker compose run --rm gateway-keys
+docker compose run --rm -T gateway-keys </dev/null
 curl -s -X POST localhost:8090/admin/reset -o /dev/null
 echo "chamadas no inicio: $(contar)"
 BODY='{"model": "helpdesk-classify", "messages": [{"role": "user", "content": "TASK: classify\nMeu pedido atrasou."}]}'

@@ -20,7 +20,7 @@ Na `v1-coupled` a aplicação chamava os providers direto: conhecia o nome do mo
 
 Opção 1. O LiteLLM roda como o serviço `gateway` do compose, com a configuração versionada em `gateway/config.yaml` (montada só para leitura) e o banco do ADR 0008.
 
-**Posição.** O gateway fica entre a aplicação e os dois providers, e só a aplicação fala com ele, por um único componente (`app/helpdesk/gateway.py`, ADR 0003). A aplicação aponta para `HELPDESK_GATEWAY_URL` com a chave virtual `HELPDESK_GATEWAY_KEY` e usa só nomes lógicos (`helpdesk-classify` e semelhantes). Ela não conhece provider, modelo físico nem chave de provider: as chaves `FAKE_OPENAI_KEY` e `FAKE_ANTHROPIC_KEY` entram só no `gateway` (e no `provider-fake`, que as valida). O gateway publica a porta 4000 no host só para o roteiro de governança e para os testes; a aplicação o alcança por `http://gateway:4000/v1` na rede do compose.
+**Posição.** O gateway fica entre a aplicação e os dois providers. Das peças do helpdesk, só a aplicação fala com ele, por um único componente (`app/helpdesk/gateway.py`, ADR 0003); o `gateway-keys` só administra as chaves, e o roteiro de governança chama o gateway de fora, pela porta 4000. A aplicação aponta para `HELPDESK_GATEWAY_URL` com a chave virtual `HELPDESK_GATEWAY_KEY` e usa só nomes lógicos (`helpdesk-classify` e semelhantes). Ela não conhece provider, modelo físico nem chave de provider: as chaves `FAKE_OPENAI_KEY` e `FAKE_ANTHROPIC_KEY` entram só no `gateway` (e no `provider-fake`, que as valida). O gateway publica a porta 4000 no host só para o roteiro de governança e para os testes; a aplicação o alcança por `http://gateway:4000/v1` na rede do compose.
 
 **Onde mora cada efeito do R5:**
 
@@ -48,7 +48,7 @@ Com o stack no ar (`docker compose up -d --build --wait`), na raiz do repositór
 ```bash
 grep -rE "gpt-fake|claude-fake" app/; echo "grep de modelos: código $?"
 grep -rE "FAKE_OPENAI_KEY|FAKE_ANTHROPIC_KEY|sk-fake-openai|sk-ant-fake" app/; echo "grep de chaves: código $?"
-docker compose exec -T app env | grep -E "FAKE|HELPDESK|sk-"
+docker compose exec -T app env </dev/null | grep -E "FAKE|HELPDESK|sk-"
 docker compose config --format json | python -c '
 import json, sys
 for name, svc in json.load(sys.stdin)["services"].items():
@@ -60,7 +60,7 @@ Observado: os dois `grep` não imprimem nada e saem com código 1; o ambiente do
 **A subida não baixa a tabela de preços.**
 
 ```bash
-docker compose exec -T gateway printenv LITELLM_LOCAL_MODEL_COST_MAP
+docker compose exec -T gateway printenv LITELLM_LOCAL_MODEL_COST_MAP </dev/null
 curl -s localhost:4000/model/cost_map/source -H "Authorization: Bearer sk-gateway-master-0001"
 ```
 

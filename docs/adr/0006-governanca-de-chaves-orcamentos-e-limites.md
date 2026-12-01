@@ -82,7 +82,7 @@ Com o stack no ar, na raiz do repositório. Os blocos de recusa seguem o roteiro
 **As chaves.**
 
 ```bash
-docker compose exec -T gateway-db psql -U litellm -d litellm -c 'select key_alias, models, max_budget, budget_duration, rpm_limit from "LiteLLM_VerificationToken" order by key_alias'
+docker compose exec -T gateway-db psql -U litellm -d litellm -c 'select key_alias, models, max_budget, budget_duration, rpm_limit from "LiteLLM_VerificationToken" order by key_alias' </dev/null
 ```
 
 Observado: `demo-limite` com `{helpdesk-classify}` e `rpm_limit` 1; `demo-orcamento` com `{helpdesk-classify}` e `max_budget` 0,0001; `helpdesk-app` com as quatro capacidades, `max_budget` 20, `budget_duration` `30d` e `rpm_limit` 120.
@@ -91,7 +91,7 @@ Observado: `demo-limite` com `{helpdesk-classify}` e `rpm_limit` 1; `demo-orcame
 
 ```bash
 contar() { curl -s "localhost:8090/admin/calls?last=5000" | grep -o '"ts"' | wc -l; }
-docker compose run --rm gateway-keys
+docker compose run --rm -T gateway-keys </dev/null
 curl -s -X POST localhost:8090/admin/reset -o /dev/null
 echo "chamadas no inicio: $(contar)"
 BODY='{"model": "helpdesk-classify", "messages": [{"role": "user", "content": "TASK: classify\nMeu pedido atrasou."}]}'
@@ -124,7 +124,7 @@ LOC=$(curl -s -i -X POST localhost:8000/reports/topics -H "$H" -d '{"start": "20
 sleep 3; curl -s "localhost:8000$LOC" -w '\nF3 HTTP %{http_code}\n'
 echo "chamadas no provider: $(contar)"
 # restauração: o gateway-keys converge a chave da aplicação para os valores do ADR 0001, mantendo o gasto
-docker compose run --rm gateway-keys
+docker compose run --rm -T gateway-keys </dev/null
 curl -s -X POST localhost:8000/tickets/classification -H "$H" -d "$TICKET" -w '\nF1 HTTP %{http_code}\n'
 curl -s -X POST localhost:8090/admin/reset -o /dev/null
 ```

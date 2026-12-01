@@ -30,7 +30,7 @@ O script decide a zona de dor com os valores exatos (frações), não com os arr
 
 **A exceção declarada: `schemas`.** São os modelos Pydantic de entrada e saída (`TicketInput`, `Classification`, `OrderData`, `PeriodInput`, `Topic`, `TopicsReport`, `ReportJob`): tipos de valor do domínio, concretos e sem dependência de outro componente (Ce = 0). Na `main` ele tem Ca = 7, A = 0,00, I = 0,00 e D = 1,00, ou seja, está na zona de dor. É estável por natureza, porque os contratos de entrada e saída das features são fixos pelo enunciado, e abstrair um dado não o torna mais fácil de mudar. É a única exceção, e ela vale só para ele: o componente que chama o gateway (`gateway`) e os componentes das features (`classification`, `suggestion`, `report`, `extraction`) nunca são exceção, e nenhum deles está na zona.
 
-**Como a régua se lê (pontos em que o número engana se lido sem a regra).** Os pontos estão demonstrados na Evidência (e, na maioria, cobertos por testes em `tests/metrics/test_coupling.py`):
+**Como a régua se lê (pontos em que o número engana se lido sem a regra).** A maioria dos pontos está demonstrada na Evidência (e coberta por testes em `tests/metrics/test_coupling.py`):
 
 - O arredondamento é meio para cima, e por isso I + D pode somar 1,01: com Ca = 5 e Ce = 3, I = 0,375 vira 0,38 e D = 0,625 vira 0,63.
 - `from .b import *` de um componente conta como dependência; `from . import *` não conta (não aponta para nenhum componente).
@@ -55,7 +55,7 @@ O script decide a zona de dor com os valores exatos (frações), não com os arr
 ## Consequências
 
 - **Melhor:** a comparação entre as três versões é válida (mesma régua, mesmo script, reprodutível a partir das tags), e a leitura de cada número está escrita num lugar só. A exceção é uma só, justificada, e não esconde nenhum componente que o R3 proíbe excetuar.
-- **Pior:** o número depende de convenções da régua: um adaptador que herda da porta sai com A = 0 e I alto, e o D dele (0,33 a 0,50) fica longe de 0, embora a dependência da porta seja exatamente o desenho pedido; o contraste é com o módulo concreto e estável (A = 0, I = 0, D = 1,00, como `alias` na Evidência). A régua também não vê dependência por reexportação nem por importação dinâmica. Quem ler o CSV sem este ADR pode concluir que as features "pioraram" na `v2-decoupled` (D de 0,20 a 0,25 para 0,33); o `gateway` não existia na `v1-coupled` (o `llm` que ele substituiu tinha D 0,80).
+- **Pior:** o número depende de convenções da régua: um adaptador que herda da porta sai com A = 0 e I de 0,50 a 0,67, e o D dele (0,33 a 0,50) fica longe de 0, embora a dependência da porta seja exatamente o desenho pedido; o contraste é com o módulo concreto e estável (A = 0, I = 0, D = 1,00, como `alias` na Evidência). A régua também não vê dependência por reexportação nem por importação dinâmica. Quem ler o CSV sem este ADR pode concluir que as features "pioraram" na `v2-decoupled` (D de 0,20 a 0,25 para 0,33); o `gateway` não existia na `v1-coupled` (o `llm` que ele substituiu tinha D 0,80).
 - **A vigiar:** qualquer import novo entre módulos de `app/helpdesk/` muda a métrica; depois de mexer, remeça a `main` (`python metrics/coupling.py app/helpdesk main`) e confira que `metrics/results/` não mudou, ou que a mudança é a esperada.
 
 ## Evidência

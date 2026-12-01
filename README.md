@@ -125,7 +125,12 @@ curl -s "localhost:8090/admin/calls?last=1"
 curl -s -X POST localhost:8090/admin/reset
 curl -s -X POST localhost:8090/admin/failures -H "Content-Type: application/json" \
   -d '{"provider": "anthropic", "mode": "error_500"}'
-# as 4 features pela borda (F3 com start = end = 2026-08-01), depois:
+TICKET='{"ticket_id": "TK-00042", "text": "Meu pedido #481516 ainda nao chegou, entrega atrasada, urgente"}'
+W='\nHTTP %{http_code} em %{time_total}s\n'
+curl -s -X POST localhost:8000/tickets/reply-suggestion -H "Content-Type: application/json" -d "$TICKET" -w "$W"
+curl -s -X POST localhost:8000/reports/topics -H "Content-Type: application/json"   -d '{"start": "2026-08-01", "end": "2026-08-01"}' -w "$W"
+curl -s -X POST localhost:8000/tickets/classification -H "Content-Type: application/json" -d "$TICKET" -w "$W"
+curl -s -X POST localhost:8000/tickets/extraction -H "Content-Type: application/json" -d "$TICKET" -w "$W"
 curl -s "localhost:8090/admin/calls?last=20"
 ```
 
@@ -144,7 +149,10 @@ O log do app mostra `anthropic.InternalServerError` sem tratamento, levantada a 
 curl -s -X POST localhost:8090/admin/reset
 curl -s -X POST localhost:8090/admin/failures -H "Content-Type: application/json" \
   -d '{"provider": "openai", "mode": "timeout"}'
-# F1 e F2 pela borda, depois:
+TICKET='{"ticket_id": "TK-00042", "text": "Meu pedido #481516 ainda nao chegou, entrega atrasada, urgente"}'
+W='\nHTTP %{http_code} em %{time_total}s\n'
+curl -s -X POST localhost:8000/tickets/classification -H "Content-Type: application/json" -d "$TICKET" -w "$W"
+curl -s -X POST localhost:8000/tickets/reply-suggestion -H "Content-Type: application/json" -d "$TICKET" -w "$W"
 curl -s "localhost:8090/admin/calls?last=20"
 ```
 
@@ -172,7 +180,7 @@ pelos padrões do SDK, seriam até 3 tentativas de 300 s cada.
 
 ```bash
 grep -n "_MODEL" app/helpdesk/config.py
-docker compose exec app env | grep -i model        # nenhuma variável de modelo
+docker compose exec -T app env </dev/null | grep -i model        # nenhuma variável de modelo
 # 1. troca no código
 sed -i 's/^CLASSIFICATION_MODEL = "gpt-fake-large"/CLASSIFICATION_MODEL = "gpt-fake-mini"/' app/helpdesk/config.py
 # 2. só reiniciar o container
@@ -180,6 +188,8 @@ docker compose restart app
 # 3. reconstruir a imagem e recriar o container
 docker compose up -d --build --wait app
 # depois de cada passo: F1 pela borda e o modelo da última chamada
+TICKET='{"ticket_id": "TK-00042", "text": "Meu pedido #481516 ainda nao chegou, entrega atrasada, urgente"}'
+curl -s -X POST localhost:8000/tickets/classification -H "Content-Type: application/json" -d "$TICKET"
 curl -s "localhost:8090/admin/calls?last=1"
 # desfazer
 git checkout -- app/helpdesk/config.py && docker compose up -d --build --wait app
@@ -239,7 +249,7 @@ curl -s -o /dev/null -X POST localhost:8090/admin/reset && python tools/compare_
 
 ### Testes de caracterização
 
-Exigem Python 3.11+ e o compose no ar (passo acima). Recomendamos rodar dentro de um ambiente virtual:
+Exigem Python 3.12+ e o compose no ar (passo acima). Recomendamos rodar dentro de um ambiente virtual:
 `python -m venv .venv && source .venv/bin/activate` (no Windows, `.venv\Scripts\activate`). Na raiz do repositório:
 
 ```bash
@@ -375,9 +385,9 @@ Outros casos:
 - Quando o gateway recusa a chave da própria aplicação (orçamento ou limite de requisições): a F1 e a F4 respondem `429` `{"detail": "Limite de uso de IA da aplicação atingido"}`; a F2 responde `200` com só `event: error` e esse texto em `message` (o `200` já saiu quando a recusa chega); na F3 o pedido já foi aceito, e o status chega a `failed` com esse texto em `reason`. Um `429` do provider não é isso: com a cadeia inteira em `error_429`, é falta de modelo (`503` na F1 e na F4; `event: error` de falta de modelo na F2; `failed` com o motivo de falta de modelo na F3).
 - Outros erros `4xx` do gateway (por exemplo, uma chave inválida) não são falta de modelo nem limite de uso, e cada feature os trata à sua maneira: a F1 e a F4 respondem `500` (como na v1); a F2 responde `200` com `event: error` e `A geração foi interrompida` (o `200` já saiu); na F3 o status chega a `failed` com `reason` `Falha interna ao gerar o relatório`. O erro fica registrado no log do `app`.
 
-Limites conhecidos. Os tempos citados são medidos nesta máquina pela borda (`localhost:8000`). O antivírus do computador em que medimos (o Web Anti-Virus do Kaspersky, que monitora a porta 8000) segura cerca de 1 s só nas respostas em streaming, como a da F2; as respostas com `Content-Length` (F1, F4, F3 e `/health`) não atrasam. Essa espera acontece enquanto o modelo gera, então quase não muda os tempos da F2: o primeiro trecho muda cerca de 0,2 s, e nos cenários de timeout e `slow` o tempo é o dos `stream_timeout` de 5 s por destino, igual com ou sem antivírus. Só uma resposta que falha rápido, antes do primeiro trecho, pode aparecer com até cerca de 1 s a mais:
+Limites conhecidos. Os tempos citados são medidos nesta máquina pela borda (`localhost:8000`). O antivírus do computador em que medimos (o Web Anti-Virus do Kaspersky, que monitora a porta 8000) segura cerca de 1 s só nas respostas em streaming, como a da F2; as respostas com `Content-Length` (F1, F4, F3 e `/health`) não atrasam. Essa espera acontece enquanto o modelo gera, então quase não muda os tempos da F2: o primeiro trecho muda cerca de 0,2 s, e nos cenários de timeout e `slow` o tempo é o dos `stream_timeout` de 5 s por destino, igual com ou sem antivírus. Só uma resposta de streaming que falha antes do primeiro trecho (por exemplo, a F2 com tudo em `error_500`) pode aparecer com até cerca de 1 s a mais. Os limites:
 
-- A F2 longa e a F3 do mês inteiro deixam de ser limite: o texto da F2 chega aos poucos, e o relatório da F3 não prende a conexão da borda. Nenhum cenário de falha termina em `504` da borda.
+- A F2 longa e a F3 do mês inteiro não prendem a conexão da borda: o texto da F2 chega aos poucos, e o relatório da F3 volta como `202` na hora. Nenhum cenário de falha termina em `504` da borda.
 - F2 com o primário em `timeout`: o primeiro trecho vem do outro provider em cerca de 6 s (medido: 5,96 s). Com os dois `large` em `timeout`, o primeiro trecho vem do `mini` em cerca de 10,4 s (medido: 10,38 s). Com os dois providers em `timeout`: `200` com só `event: error` de falta de modelo em cerca de 15 s (medido: 15,15 s).
 - F2 com os dois `large` lentos (`slow`): o primeiro trecho vem do `openai/gpt-fake-mini` em cerca de 10,4 s (medido pela borda: 10,40 s; o texto completa em 12,40 s), e `/admin/calls` mostra as duas chamadas aos `large` cortadas aos 5 s e a do `mini` com sucesso. Com a lentidão só na leitura do stream (o provider manda o `200` e demora a mandar o texto), o LiteLLM v1.102.1 avança um único destino da lista de fallbacks. Por isso a cadeia da F2 é encadeada em `gateway/config.yaml`, um passo por grupo (`helpdesk-suggest` cai em `helpdesk-suggest-alt`, que cai em `helpdesk-suggest-weak`), e não uma lista `[alt, weak]`. A ordem e o número de tentativas por destino são os mesmos da Tabela de capacidades.
 - F2 depois do primeiro trecho: não há troca de destino. Uma falha no meio do texto termina o stream com `event: error` e `A geração foi interrompida`, e o cliente fica com o texto parcial.
@@ -385,7 +395,7 @@ Limites conhecidos. Os tempos citados são medidos nesta máquina pela borda (`l
 - F3 com o primário em `timeout`, um lote: `done` em cerca de 25 s (medido: 25,30 s). Com os dois `large` em `timeout`, um lote termina em `done` pelo `mini` em cerca de 33 s (medido: 33,06 s). Com os dois providers em `error_500`, `failed` em cerca de 6,5 s (medido: 6,4 s a 6,6 s com um pedido); em `timeout`, em cerca de 46 s.
 - F3 faz um relatório por vez, com um só trabalhador. Os pedidos seguintes ficam em `{"state": "pending"}` até a vez deles. Se o relatório em andamento falha por falta de modelo ou por limite de uso, os que estavam na fila falham junto, na hora, com o mesmo `reason`; um pedido feito depois disso começa do zero e pode ter sucesso (a fila não fica envenenada).
 - F3 guarda os relatórios na memória do processo do `app`. Reiniciar o `app` perde os pedidos em andamento e os relatórios prontos (`404`). Isso está fora de escopo, assim como cancelar a geração no provider e persistir relatórios. Eles não expiram: ficam na memória até o `app` reiniciar.
-- F1 e F4 não mudaram. Com os dois `large` em `timeout`, F1 responde pelo `claude-fake-mini` em cerca de 9,5 s (medido: 9,45 s) e F4 devolve o `503` em cerca de 10 s (medido: 10,10 s). Com o primário da F1 em `timeout`, F1 responde com sucesso em cerca de 5,6 s (medido: 5,64 s). Com os três destinos da F1 em `timeout` (os dois providers inteiros), a F1 devolve o `503` em 13,61 s, abaixo de 15 s (medido).
+- F1 e F4, síncronas. Com os dois `large` em `timeout`, F1 responde pelo `claude-fake-mini` em cerca de 9,5 s (medido: 9,45 s) e F4 devolve o `503` em cerca de 10 s (medido: 10,10 s). Com o primário da F1 em `timeout`, F1 responde com sucesso em cerca de 5,6 s (medido: 5,64 s). Com os três destinos da F1 em `timeout` (os dois providers inteiros), a F1 devolve o `503` em 13,61 s, abaixo de 15 s (medido).
 
 ## Fluxos
 
@@ -562,7 +572,7 @@ As recusas vêm do gateway, antes do provider. Por isso o total de `/admin/calls
 ```bash
 contar() { curl -s "localhost:8090/admin/calls?last=5000" | grep -o '"ts"' | wc -l; }
 # repete o roteiro do zero: recria as chaves de demonstração com gasto zero e zera o registro do provider
-docker compose run --rm gateway-keys
+docker compose run --rm -T gateway-keys </dev/null
 curl -s -X POST localhost:8090/admin/reset -o /dev/null
 echo "chamadas no inicio: $(contar)"
 ```
@@ -599,7 +609,7 @@ Um ADR por decisão, em `docs/adr/`. Cada um traz contexto, opções considerada
 | ADR | Nível | Resumo |
 |---|---|---|
 | [0001](docs/adr/0001-teto-mensal-de-gasto-com-ia.md) | corporativa | Teto de US$ 20 por 30 dias na chave da aplicação, imposto pelo gateway antes do provider |
-| [0002](docs/adr/0002-gateway-litellm-self-hosted-na-frente-dos-providers.md) | solução | LiteLLM self-hosted entre a aplicação e os dois providers; só a aplicação fala com ele |
+| [0002](docs/adr/0002-gateway-litellm-self-hosted-na-frente-dos-providers.md) | solução | LiteLLM self-hosted entre a aplicação e os dois providers; das peças do helpdesk, só a aplicação fala com ele (o `gateway-keys` só administra as chaves) |
 | [0003](docs/adr/0003-capacidades-logicas-e-mapeamento-para-modelos-fisicos.md) | solução | Quatro capacidades lógicas, cada uma com primário e `-alt`, e `-weak` onde a política aceita modelo fraco (a F4 não tem), mapeadas para modelos físicos só no gateway |
 | [0004](docs/adr/0004-modo-de-execucao-por-feature.md) | solução | F1 e F4 síncronas, F2 em streaming, F3 assíncrona, cada uma pela pergunta da árvore de decisão |
 | [0005](docs/adr/0005-fallback-tecnico-e-com-modelo-fraco-timeouts-e-retries.md) | solução | Fallback técnico, modelo fraco por feature (F4 sem ele), timeouts e retries, com a evidência `large` × `mini` |
