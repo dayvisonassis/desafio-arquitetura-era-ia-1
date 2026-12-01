@@ -6,7 +6,7 @@
 
 ## Contexto
 
-O serviço `gateway-db` (Postgres 17) é um serviço extra do compose, além de `provider-fake`, `edge`, `app` e `gateway`. Ele existe por causa de um requisito do R5: governança com chaves virtuais, com orçamento (budget) e limite de requisições. No LiteLLM, uma chave virtual, o gasto dela e a janela do orçamento vivem no banco de dados do proxy; sem `DATABASE_URL` não há chave virtual para criar. Por isso o `gateway` depende de `gateway-db` saudável (`condition: service_healthy`), e a tabela `LiteLLM_VerificationToken` guarda as três chaves do ADR 0006.
+O serviço `gateway-db` (Postgres 17) é um serviço extra do compose, além de `provider-fake`, `edge`, `app` e `gateway`. Ele existe por causa do requisito 5: governança com chaves virtuais, com orçamento (budget) e limite de requisições. No LiteLLM, uma chave virtual, o gasto dela e a janela do orçamento vivem no banco de dados do proxy; sem `DATABASE_URL` não há chave virtual para criar. Por isso o `gateway` depende de `gateway-db` saudável (`condition: service_healthy`), e a tabela `LiteLLM_VerificationToken` guarda as três chaves do ADR 0006.
 
 Faltava decidir onde o Postgres guarda os dados. A imagem `postgres:17` declara `/var/lib/postgresql/data` como volume: sem outra indicação, o Docker cria um **volume anônimo** para cada contêiner novo. A versão do compose anterior a esta decisão não declarava nenhum volume para o `gateway-db`. O efeito: cada `docker compose down` removia o contêiner, o volume anônimo ficava órfão e a subida seguinte começava com um banco novo. O gasto da chave da aplicação voltava a zero a cada `down`, e o "teto mensal" do ADR 0001 deixava de valer.
 

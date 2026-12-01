@@ -6,13 +6,13 @@
 
 ## Contexto
 
-O R3 pede uma medição de acoplamento (Ca, Ce, I, A e D, de Robert Martin) sobre `app/helpdesk/`, repetida na `v1-coupled`, na `v2-decoupled` e na `main` com a **mesma régua**: outra régua invalida a comparação. O R6 exige que, na `main`, nenhum componente esteja na zona de dor, salvo os declarados estáveis por natureza neste ADR. A métrica aponta onde olhar; ela não diz qual estrutura é melhor. Este ADR fixa como os números se leem, quais exceções existem e o que mudou de uma medição para a outra.
+O requisito 3 pede uma medição de acoplamento (Ca, Ce, I, A e D, de Robert Martin) sobre `app/helpdesk/`, repetida na `v1-coupled`, na `v2-decoupled` e na `main` com a **mesma régua**: outra régua invalida a comparação. Um dos critérios de aceite exige que, na `main`, nenhum componente esteja na zona de dor, salvo os declarados estáveis por natureza neste ADR. A métrica aponta onde olhar; ela não diz qual estrutura é melhor. Este ADR fixa como os números se leem, quais exceções existem e o que mudou de uma medição para a outra.
 
 ## Opções consideradas
 
 1. **Régua fixa, em `metrics/coupling.py`, com leitura declarada e uma exceção justificada.** O script é o mesmo nas três medições; o que o número significa fica escrito aqui.
 2. **Reescrever `schemas` para parecer abstrato** (por exemplo, um `Protocol` para cada modelo de dados) e tirá-lo da zona de dor. Mudaria o código para satisfazer a fórmula, sem benefício: os tipos de valor continuam sendo dados.
-3. **Importar ou mover código só para tirar um módulo da zona.** O R3 proíbe desenhar o código em função da fórmula.
+3. **Importar ou mover código só para tirar um módulo da zona.** As dicas do enunciado proíbem desenhar o código em função da fórmula.
 4. **Sem exceção, tratando `schemas` como defeito.** Obrigaria a opção 2 ou 3.
 
 ## Decisão
@@ -54,7 +54,7 @@ O script decide a zona de dor com os valores exatos (frações), não com os arr
 
 ## Consequências
 
-- **Melhor:** a comparação entre as três versões é válida (mesma régua, mesmo script, reprodutível a partir das tags), e a leitura de cada número está escrita num lugar só. A exceção é uma só, justificada, e não esconde nenhum componente que o R3 proíbe excetuar.
+- **Melhor:** a comparação entre as três versões é válida (mesma régua, mesmo script, reprodutível a partir das tags), e a leitura de cada número está escrita num lugar só. A exceção é uma só, justificada, e não esconde nenhum componente que o enunciado proíbe excetuar.
 - **Pior:** o número depende de convenções da régua: um adaptador que herda da porta sai com A = 0 e I de 0,50 a 0,67, e o D dele (0,33 a 0,50) fica longe de 0, embora a dependência da porta seja exatamente o desenho pedido; o contraste é com o módulo concreto e estável (A = 0, I = 0, D = 1,00, como `alias` na Evidência). A régua também não vê dependência por reexportação nem por importação dinâmica. Quem ler o CSV sem este ADR pode concluir que as features "pioraram" na `v2-decoupled` (D de 0,20 a 0,25 para 0,33); o `gateway` não existia na `v1-coupled` (o `llm` que ele substituiu tinha D 0,80).
 - **A vigiar:** qualquer import novo entre módulos de `app/helpdesk/` muda a métrica; depois de mexer, remeça a `main` (`python metrics/coupling.py app/helpdesk main`) e confira que `metrics/results/` não mudou, ou que a mudança é a esperada.
 

@@ -103,6 +103,9 @@ curl -sN -X POST localhost:8000/tickets/reply-suggestion -H "Content-Type: appli
 curl -s "localhost:8090/admin/calls?last=1"
 ```
 
+No Git Bash do Windows, o acento na linha de comando chega corrompido e a resposta é `400`: grave o corpo num arquivo
+UTF-8 e use `--data-binary @arquivo`.
+
 **Observado:**
 
 - `200`, com **primeiro byte em 15,97 s e total em 15,97 s**. Nada aparece na tela antes de a resposta
@@ -372,7 +375,7 @@ Timeout por tentativa (vale para cada destino da cadeia da capacidade):
 | `helpdesk-classify` | 4,5 s (três destinos em timeout somam 13,5 s: a F1 responde em menos de 15 s) |
 | `helpdesk-extract` | 5 s |
 | `helpdesk-topics` | 15 s |
-| `helpdesk-suggest` | 25 s por chamada sem streaming; 5 s sem receber nada no streaming (`stream_timeout`), que é o que a F2 usa |
+| `helpdesk-suggest` | 25 s por chamada sem streaming; 5 s sem receber nada no streaming (`stream_timeout`), que é o que a F2 usa (a aplicação só chama essa capacidade em streaming; os 25 s não valem para ela) |
 
 O cliente da aplicação espera no máximo 28 s por chamada, abaixo dos 30 s da borda, exceto na F3 (`helpdesk-topics`), que espera 50 s. A F3 roda fora da conexão da borda (é assíncrona), e os 50 s cobrem a cadeia de três destinos de 15 s (45 s). Na F2 em streaming, o `stream_timeout` de 5 s por destino limita a espera até o primeiro trecho e entre trechos: com o primário travado, o primeiro trecho vem do outro provider em cerca de 6 s, e com a cadeia inteira travada o erro sai em cerca de 15 s (medidos pelo gateway).
 

@@ -6,7 +6,7 @@
 
 ## Contexto
 
-Antes do gateway, nada limitava o que a aplicação gastava com modelos: qualquer laço ou pico de uso chegava direto à conta dos providers. A empresa precisa de um teto de gasto mensal com IA que não dependa de cada feature se comportar bem, e que valha para todas ao mesmo tempo, porque as quatro compartilham a mesma conta. O enunciado (R5) exige que pelo menos uma chave tenha orçamento, que a requisição fora do limite seja recusada pelo gateway antes de chegar ao provider, e que isso se demonstre por `/admin/calls`.
+Antes do gateway, nada limitava o que a aplicação gastava com modelos: qualquer laço ou pico de uso chegava direto à conta dos providers. A empresa precisa de um teto de gasto mensal com IA que não dependa de cada feature se comportar bem, e que valha para todas ao mesmo tempo, porque as quatro compartilham a mesma conta. O enunciado (requisito 5) exige que pelo menos uma chave tenha orçamento, que a requisição fora do limite seja recusada pelo gateway antes de chegar ao provider, e que isso se demonstre por `/admin/calls`.
 
 Para dimensionar o teto é preciso saber o que a feature mais cara custa. A F3 (relatório de temas do mês inteiro, 5.000 tickets em lotes de 150) é a maior: no provider simulado, os preços por token são os do README dele, declarados em cada destino de `gateway/config.yaml` (ADR 0006). Medido com o ambiente no ar, em modo normal e com um único relatório na fila (o `/admin/calls` do provider e o `spend` da chave, nos dois casos):
 

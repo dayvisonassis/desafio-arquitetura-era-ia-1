@@ -6,7 +6,7 @@
 
 ## Contexto
 
-O R5 pede que a aplicação conheça só nomes lógicos: `grep -rE "gpt-fake|claude-fake" app/` não pode devolver nada, e trocar o modelo físico de uma capacidade tem de exigir só a configuração do gateway e o reinício do serviço `gateway`, sem reconstruir nem reiniciar o `app`. Duas coisas pesam no desenho dos nomes:
+O requisito 5 pede que a aplicação conheça só nomes lógicos: `grep -rE "gpt-fake|claude-fake" app/` não pode devolver nada, e trocar o modelo físico de uma capacidade tem de exigir só a configuração do gateway e o reinício do serviço `gateway`, sem reconstruir nem reiniciar o `app`. Duas coisas pesam no desenho dos nomes:
 
 - A política de modelo fraco é decidida feature por feature (ADR 0005): a F1, a F2 e a F3 aceitam um `mini` quando nenhum `large` responde, a F4 não. A fronteira da política precisa coincidir com a fronteira do nome.
 - Os dois `large` são equivalentes e os `mini` são piores em pelo menos uma tarefa, então o mapeamento de cada capacidade pode usar qualquer `large`. Para não mudar nada além do necessário, cada capacidade ficou com o mesmo `large` que a `v1-coupled` usava: OpenAI na F1 e na F4, Anthropic na F2 e na F3.

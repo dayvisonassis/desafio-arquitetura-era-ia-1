@@ -6,7 +6,7 @@
 
 ## Contexto
 
-O R5 pede governança no gateway: pelo menos uma chave com orçamento e uma com limite de requisições, criadas sem passo manual, e a requisição fora do limite recusada pelo gateway antes de chegar ao provider, de modo que o número de chamadas em `/admin/calls` não aumente com as recusadas. O teto de gasto da aplicação é uma decisão corporativa (ADR 0001); este ADR decide como ele e o limite de requisições são impostos, como a aplicação reconhece a recusa e o que cada feature devolve ao cliente quando acontece.
+O requisito 5 pede governança no gateway: pelo menos uma chave com orçamento e uma com limite de requisições, criadas sem passo manual, e a requisição fora do limite recusada pelo gateway antes de chegar ao provider, de modo que o número de chamadas em `/admin/calls` não aumente com as recusadas. O teto de gasto da aplicação é uma decisão corporativa (ADR 0001); este ADR decide como ele e o limite de requisições são impostos, como a aplicação reconhece a recusa e o que cada feature devolve ao cliente quando acontece.
 
 Dois fatos pesam:
 

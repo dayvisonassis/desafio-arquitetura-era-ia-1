@@ -41,7 +41,7 @@ A decisão sobre o modelo fraco mora no gateway, mas o código da aplicação s�
 
 ### Tentativas e timeouts por capacidade
 
-Cada destino recebe até 2 tentativas em `500`, `503` e `429` (a original e 1 retry), e 1 em timeout. O número máximo de tentativas por destino é, portanto, 2; com a cadeia inteira falhando em `500` a F1 faz 6 chamadas (3 destinos) e a F4 faz 4 (2 destinos).
+Cada destino recebe até 2 tentativas em `500`, `503` e `429` (a original e 1 retry), e 1 em timeout. O número máximo de tentativas por destino é, portanto, 2; com a cadeia inteira falhando em `500` a F1 faz 6 chamadas (3 destinos) e a F4 faz 4 (2 destinos). O provider simulado nunca devolve `503`: o retry dele decorre da configuração (`gateway/config.yaml`) e não se observa; em `/admin/calls` aparecem os de `500` e de `429`.
 
 | Capacidade | Timeout por tentativa | Cadeia |
 |---|---|---|

@@ -6,7 +6,7 @@
 
 ## Contexto
 
-O `gateway-keys` é um serviço extra do compose, além de `provider-fake`, `edge`, `app` e `gateway`. Ele existe por causa do R5: as chaves com orçamento e limite de requisições têm de ser criadas **sem passo manual** (o fluxo do corretor é `cp .env.example .env && docker compose up -d --build --wait`, e depois o roteiro de governança). As chaves virtuais do LiteLLM ficam no banco (ADR 0008) e se criam pela API administrativa (`/key/generate`), com a chave mestra; a configuração `gateway/config.yaml` só declara os modelos e o roteador.
+O `gateway-keys` é um serviço extra do compose, além de `provider-fake`, `edge`, `app` e `gateway`. Ele existe por causa do requisito 5: as chaves com orçamento e limite de requisições têm de ser criadas **sem passo manual** (o fluxo do corretor é `cp .env.example .env && docker compose up -d --build --wait`, e depois o roteiro de governança). As chaves virtuais do LiteLLM ficam no banco (ADR 0008) e se criam pela API administrativa (`/key/generate`), com a chave mestra; a configuração `gateway/config.yaml` só declara os modelos e o roteador.
 
 Três exigências moldam o serviço:
 

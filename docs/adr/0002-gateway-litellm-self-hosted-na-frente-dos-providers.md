@@ -6,12 +6,12 @@
 
 ## Contexto
 
-Na `v1-coupled` a aplicação chamava os providers direto: conhecia o nome do modelo físico, a URL e a chave de cada provider, e cada chamada tinha só os timeouts e retries padrão dos SDKs. Daí vieram as dores do diagnóstico: trocar o modelo exigia mudar código e reconstruir a aplicação, um provider travado parava parte do helpdesk, e nada limitava o gasto. O enunciado (R5) pede um gateway que entregue cinco efeitos: capacidades lógicas, credenciais só no gateway, troca de modelo só por configuração, governança (orçamento e limite de requisições) e resiliência (timeout, retry com backoff e fallback). Ele tem de ser self-hosted, como serviço `gateway` do compose; gateway SaaS não é aceito, e o fluxo do corretor não pode depender de serviço externo além das imagens públicas do compose.
+Na `v1-coupled` a aplicação chamava os providers direto: conhecia o nome do modelo físico, a URL e a chave de cada provider, e cada chamada tinha só os timeouts e retries padrão dos SDKs. Daí vieram as dores do diagnóstico: trocar o modelo exigia mudar código e reconstruir a aplicação, um provider travado parava parte do helpdesk, e nada limitava o gasto. O enunciado (requisito 5) pede um gateway que entregue cinco efeitos: capacidades lógicas, credenciais só no gateway, troca de modelo só por configuração, governança (orçamento e limite de requisições) e resiliência (timeout, retry com backoff e fallback). Ele tem de ser self-hosted, como serviço `gateway` do compose; gateway SaaS não é aceito, e o fluxo do corretor não pode depender de serviço externo além das imagens públicas do compose.
 
 ## Opções consideradas
 
 1. **LiteLLM Proxy, self-hosted (`ghcr.io/berriai/litellm:v1.102.1`).** Traz nomes lógicos, chave virtual com orçamento e limite de requisições, timeout, retry e fallback, e expõe uma API compatível com a da OpenAI, então a aplicação usa um único SDK para os dois providers. O README do provider simulado diz que ele foi testado com esta imagem. Paga: chave virtual com orçamento exige um Postgres (ADR 0008) e um serviço que crie as chaves sem passo manual (ADR 0009); a imagem é grande (1,65 GB, `docker images ghcr.io/berriai/litellm`); por padrão ele baixa a tabela de preços da internet ao subir; e tem limitações próprias (a da F2 em streaming está no ADR 0005, com a resolução).
-2. **Outro gateway self-hosted mais leve (Portkey OSS, Bifrost).** Imagem menor, mas não testado contra o provider simulado, e parte da governança pode ser paga, o que arriscaria o R5.
+2. **Outro gateway self-hosted mais leve (Portkey OSS, Bifrost).** Imagem menor, mas não testado contra o provider simulado, e parte da governança pode ser paga, o que arriscaria o requisito 5.
 3. **Gateway próprio em FastAPI.** Controle total, mas é muito código para justificar numa entrega que deve ser enxuta, e cada mecanismo (chave virtual, orçamento, fallback) teria de ser escrito e provado.
 4. **Gateway SaaS.** Fora das regras do desafio.
 5. **Continuar com os SDKs direto, só com configuração melhor.** Não entrega credenciais só no gateway, nem troca de modelo sem reconstruir a aplicação.
@@ -22,7 +22,7 @@ Opção 1. O LiteLLM roda como o serviço `gateway` do compose, com a configura�
 
 **Posição.** O gateway fica entre a aplicação e os dois providers. Das peças do helpdesk, só a aplicação fala com ele, por um único componente (`app/helpdesk/gateway.py`, ADR 0003); o `gateway-keys` só administra as chaves, e o roteiro de governança chama o gateway de fora, pela porta 4000. A aplicação aponta para `HELPDESK_GATEWAY_URL` com a chave virtual `HELPDESK_GATEWAY_KEY` e usa só nomes lógicos (`helpdesk-classify` e semelhantes). Ela não conhece provider, modelo físico nem chave de provider: as chaves `FAKE_OPENAI_KEY` e `FAKE_ANTHROPIC_KEY` entram só no `gateway` (e no `provider-fake`, que as valida). O gateway publica a porta 4000 no host só para o roteiro de governança e para os testes; a aplicação o alcança por `http://gateway:4000/v1` na rede do compose.
 
-**Onde mora cada efeito do R5:**
+**Onde mora cada efeito do requisito 5:**
 
 | Efeito | Onde | ADR |
 |---|---|---|
